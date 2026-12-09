@@ -244,3 +244,21 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(40))
     details: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WishlistItem(Base):
+    __tablename__ = 'wishlist_items'
+    __table_args__ = (
+        CheckConstraint('length(btrim(title)) > 0', name='wishlist_title'),
+        CheckConstraint("estimated_cost IS NULL OR (estimated_cost >= 0 AND estimated_cost != 'NaN'::numeric)", name='wishlist_cost'),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name='wishlist_currency'),
+        Index('ix_wishlist_employee', 'employee_id', 'id'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id', ondelete='CASCADE'))
+    title: Mapped[str] = mapped_column(String(200))
+    url: Mapped[str | None] = mapped_column(String(2048))
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str] = mapped_column(String(3), server_default='BYN')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

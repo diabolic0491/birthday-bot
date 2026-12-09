@@ -1,11 +1,11 @@
 import re
 from datetime import date
-from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from app.models import AuditLog, Collection, CollectionHiddenUser, CollectionParticipant, ContributionTransaction, Employee, Role
+from app.money import money, ZERO
 from app.repositories.access import AccessRepository
 from app.repositories.collections import CollectionRepository, audit, visible_collection
 from app.services.access import AccessDenied, AccessService, InvalidAction
@@ -14,25 +14,6 @@ from app.services.reminders import ReminderService
 
 
 STAFF = {Role.ADMIN, Role.MANAGER}
-ZERO = Decimal('0.00')
-MAX_MONEY = Decimal('999999999999.99')
-
-
-def money(value, *, optional=False, positive=False):
-    if value is None and optional:
-        return None
-    if not isinstance(value, (str, Decimal)):
-        raise InvalidAction
-    try:
-        amount = Decimal(value)
-        if (not amount.is_finite() or amount < 0 or amount > MAX_MONEY
-                or (positive and amount == 0) or amount != amount.quantize(Decimal('.01'))):
-            raise InvalidAction
-        return amount.quantize(Decimal('.01'))
-    except (InvalidOperation, ValueError):
-        raise InvalidAction from None
-
-
 class CollectionService:
     def __init__(self, session):
         self.session = session

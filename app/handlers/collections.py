@@ -32,6 +32,7 @@ HELP = (
 )
 STATUS = {'open': 'открыт', 'closed': 'закрыт', 'archived': 'архив'}
 ENTITIES = {'employee': 'сотрудник', 'user': 'пользователь', 'invitation': 'приглашение',
+            'wishlist': 'вишлист',
             'recipient': 'получатель', 'reminders': 'уведомления', 'calendar': 'календарь',
             'collection': 'сбор', 'participant': 'участник', 'contribution': 'взнос'}
 ACTIONS = {'created': 'создано', 'updated': 'изменено', 'deleted': 'удалено', 'restored': 'восстановлено',
