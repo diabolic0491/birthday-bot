@@ -51,7 +51,8 @@ class NotificationPlanner:
                             kind='birthday', reasons=reasons, due_at=due, expires_at=expiry, next_attempt_at=due,
                         ))
                         count += 1
-        return count
+        from app.services.collection_notifications import CollectionNotifications
+        return count + await CollectionNotifications(self.session).plan(now)
 
 
 class NotificationWorker:
@@ -64,6 +65,9 @@ class NotificationWorker:
         return fixed or await AccessRepository(session).now()
 
     async def _prepare(self, session, row, now):
+        if row.collection_id is not None:
+            from app.services.collection_notifications import CollectionNotifications
+            return await CollectionNotifications(session).prepare(row, now)
         service = ReminderService(session)
         settings = await service.repo.settings()
         employee = await session.get(Employee, row.employee_id) if row.employee_id is not None else None

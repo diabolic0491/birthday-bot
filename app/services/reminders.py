@@ -1,9 +1,10 @@
 from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
-from app.models import NonworkingDay, NotificationLog, RecipientChat, Role, User
+from app.models import Collection, NonworkingDay, NotificationLog, RecipientChat, Role, User
+from app.repositories.collections import visible_collection, audit
 from app.repositories.access import AccessRepository
 from app.repositories.notifications import NotificationRepository
 from app.services.access import AccessDenied, AccessService, InvalidAction
@@ -29,6 +30,8 @@ class ReminderService:
         if recipient is None:
             recipient = RecipientChat(chat_id=actor_id, kind='private', user_id=user.id, approved_by_id=user.id)
             self.session.add(recipient)
+            await self.session.flush()
+            audit(self.session, user.id, 'recipient', recipient.id, 'started')
         await self.session.flush()
         return recipient
 
@@ -46,6 +49,7 @@ class ReminderService:
             days = recipient.days if days is None else days
             self.validate_preferences(enabled, days, extra)
             recipient.enabled, recipient.days, recipient.extra_workday = enabled, sorted(set(days), reverse=True), extra
+            audit(self.session, user.id, 'recipient', recipient.id, 'preferences_changed')
             await self.session.flush()
         return recipient
 
@@ -61,10 +65,11 @@ class ReminderService:
         recipient.enabled, recipient.days, recipient.extra_workday = enabled, sorted(set(days), reverse=True), extra
         recipient.approved_by_id = actor.id
         await self.session.flush()
+        audit(self.session, actor.id, 'recipient', recipient.id, 'group_changed')
         return recipient
 
     async def configure(self, actor_id, *, private, timezone=None, hour=9, minute=0, policy='feb28'):
-        await self.authorize(actor_id, private, admin=True, write=timezone is not None)
+        actor = await self.authorize(actor_id, private, admin=True, write=timezone is not None)
         settings = await self.repo.settings()
         if timezone is not None:
             try:
@@ -75,6 +80,7 @@ class ReminderService:
                     or type(minute) is not int or not 0 <= minute <= 59 or policy not in {'feb28', 'mar1'}):
                 raise InvalidAction
             settings.timezone, settings.send_hour, settings.send_minute, settings.leap_policy = timezone, hour, minute, policy
+            audit(self.session, actor.id, 'reminders', 1, 'configured', {'timezone': timezone, 'hour': hour, 'minute': minute, 'policy': policy})
             await self.session.flush()
         return settings
 
@@ -83,7 +89,7 @@ class ReminderService:
         return await self.repo.settings()
 
     async def workday(self, actor_id, day, working, *, private):
-        await self.authorize(actor_id, private, admin=True, write=True)
+        actor = await self.authorize(actor_id, private, admin=True, write=True)
         if type(day) is not date or (working is not None and type(working) is not bool):
             raise InvalidAction
         row = await self.session.get(NonworkingDay, day)
@@ -94,6 +100,7 @@ class ReminderService:
             self.session.add(NonworkingDay(day=day, is_working=working))
         else:
             row.is_working = working
+        audit(self.session, actor.id, 'calendar', day.isoformat(), 'changed', {'working': working})
         await self.session.flush()
 
     async def workdays(self, actor_id, year, *, private, page=0):
@@ -106,11 +113,20 @@ class ReminderService:
         ).order_by(NonworkingDay.day).offset(page * 20).limit(20)))
 
     async def journal(self, actor_id, *, private, page=0, recipients=False):
-        await self.authorize(actor_id, private, admin=True)
+        actor = await self.authorize(actor_id, private, admin=True)
         if type(page) is not int or not 0 <= page <= 10000:
             raise InvalidAction
         model = RecipientChat if recipients else NotificationLog
-        return list(await self.session.scalars(select(model).order_by(model.id.desc()).offset(page * 10).limit(10)))
+        query = select(model)
+        if not recipients:
+            visible = select(Collection.id).where(visible_collection(actor))
+            own_recipient = select(RecipientChat.id).where(RecipientChat.user_id == actor.id)
+            responsible = select(Collection.id).where(Collection.responsible_id == actor.id)
+            query = query.where(or_(NotificationLog.collection_id.is_(None), and_(
+                NotificationLog.collection_id.in_(visible), or_(NotificationLog.collection_id.in_(responsible),
+                                                                NotificationLog.recipient_id.in_(own_recipient)),
+            )))
+        return list(await self.session.scalars(query.order_by(model.id.desc()).offset(page * 10).limit(10)))
 
     async def eligible(self, recipient):
         if recipient is None or not recipient.enabled:

@@ -3,6 +3,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Employee, Invitation, Role, User
+from app.repositories.collections import audit
 
 
 class AccessRepository:
@@ -52,10 +53,12 @@ class AccessRepository:
     async def bootstrap(self, telegram_ids: list[int]):
         await self.lock_changes()
         for telegram_id in sorted(set(telegram_ids)):
-            await self.session.execute(
+            created_id = await self.session.scalar(
                 insert(User).values(telegram_id=telegram_id, role=Role.ADMIN)
-                .on_conflict_do_nothing(index_elements=[User.telegram_id])
+                .on_conflict_do_nothing(index_elements=[User.telegram_id]).returning(User.id)
             )
+            if created_id is not None:
+                audit(self.session, None, 'user', created_id, 'bootstrapped')
 
     async def add(self, entity):
         self.session.add(entity)

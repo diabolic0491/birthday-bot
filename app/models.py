@@ -1,9 +1,10 @@
 import enum
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey,
-    Integer, String, Text, UniqueConstraint, Index, func,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, ForeignKeyConstraint,
+    Integer, Numeric, String, Text, UniqueConstraint, Index, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -152,6 +153,7 @@ class NotificationLog(Base):
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     event_key: Mapped[str] = mapped_column(String(80))
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
     employee_id: Mapped[int | None] = mapped_column(ForeignKey('employees.id', ondelete='SET NULL'))
     occurrence: Mapped[date] = mapped_column(Date)
     recipient_id: Mapped[int] = mapped_column(ForeignKey('recipient_chats.id', ondelete='RESTRICT'))
@@ -169,3 +171,76 @@ class NotificationLog(Base):
     last_error: Mapped[str | None] = mapped_column(String(40))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class Collection(Base):
+    __tablename__ = 'collections'
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'closed', 'archived')", name='collection_status'),
+        CheckConstraint("target IS NULL OR (target >= 0 AND target != 'NaN'::numeric)", name='collection_target'),
+        CheckConstraint("fixed_amount IS NULL OR (fixed_amount > 0 AND fixed_amount != 'NaN'::numeric)", name='collection_fixed'),
+        CheckConstraint("gift_cost >= 0 AND gift_cost != 'NaN'::numeric", name='collection_cost'),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name='collection_currency'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    beneficiary_id: Mapped[int | None] = mapped_column(ForeignKey('employees.id', ondelete='RESTRICT'))
+    responsible_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    opened_on: Mapped[date] = mapped_column(Date)
+    deadline: Mapped[date] = mapped_column(Date)
+    currency: Mapped[str] = mapped_column(String(3), server_default='BYN')
+    target: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    fixed_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    gift_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default='0')
+    status: Mapped[str] = mapped_column(String(10), server_default='open')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CollectionParticipant(Base):
+    __tablename__ = 'collection_participants'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id', ondelete='RESTRICT'))
+    included: Mapped[bool] = mapped_column(Boolean, server_default='true')
+    opted_out: Mapped[bool] = mapped_column(Boolean, server_default='false')
+    __table_args__ = (UniqueConstraint('collection_id', 'employee_id', name='collection_member'),
+                      UniqueConstraint('id', 'collection_id', name='participant_collection_key'))
+
+
+class CollectionHiddenUser(Base):
+    __tablename__ = 'collection_hidden_users'
+    collection_id: Mapped[int] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'), primary_key=True)
+
+
+class ContributionTransaction(Base):
+    __tablename__ = 'contribution_transactions'
+    __table_args__ = (
+        UniqueConstraint('collection_id', 'operation_key', name='contribution_operation'),
+        CheckConstraint("(kind = 'payment' AND amount > 0) OR (kind = 'refund' AND amount < 0)", name='contribution_sign'),
+        CheckConstraint("amount != 'NaN'::numeric", name='contribution_finite'),
+        ForeignKeyConstraint(['participant_id', 'collection_id'],
+                             ['collection_participants.id', 'collection_participants.collection_id'],
+                             name='contribution_member_collection', ondelete='RESTRICT'),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
+    participant_id: Mapped[int] = mapped_column(ForeignKey('collection_participants.id', ondelete='RESTRICT'))
+    author_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    kind: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    operation_key: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditLog(Base):
+    __tablename__ = 'audit_logs'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
+    entity: Mapped[str] = mapped_column(String(30))
+    entity_id: Mapped[str] = mapped_column(String(80))
+    action: Mapped[str] = mapped_column(String(40))
+    details: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
