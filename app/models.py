@@ -1,10 +1,10 @@
 import enum
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey, ForeignKeyConstraint,
-    Integer, Numeric, String, Text, UniqueConstraint, Index, func,
+    Integer, Numeric, String, Time, Text, UniqueConstraint, Index, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -143,6 +143,30 @@ class NonworkingDay(Base):
     is_working: Mapped[bool] = mapped_column(Boolean)
 
 
+class CorporateEvent(Base):
+    __tablename__ = 'events'
+    __table_args__ = (
+        CheckConstraint('length(btrim(title)) > 0', name='event_title'),
+        CheckConstraint("jsonb_typeof(days) = 'array' AND days <@ '[0, 1, 3, 7]'::jsonb", name='event_days'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(160))
+    starts_on: Mapped[date] = mapped_column(Date)
+    starts_at: Mapped[time | None] = mapped_column(Time)
+    location: Mapped[str | None] = mapped_column(String(160))
+    annual: Mapped[bool] = mapped_column(Boolean, server_default='false')
+    cancelled: Mapped[bool] = mapped_column(Boolean, server_default='false')
+    responsible_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    all_private: Mapped[bool] = mapped_column(Boolean, server_default='true')
+    days: Mapped[list[int]] = mapped_column(JSONB, server_default='[7, 3, 1, 0]')
+
+
+class EventRecipient(Base):
+    __tablename__ = 'event_recipients'
+    event_id: Mapped[int] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey('recipient_chats.id', ondelete='RESTRICT'), primary_key=True)
+
+
 class NotificationLog(Base):
     __tablename__ = 'notification_logs'
     __table_args__ = (
@@ -151,6 +175,7 @@ class NotificationLog(Base):
         CheckConstraint('attempts >= 0', name='notification_attempts'),
         Index('ix_notification_ready', 'status', 'next_attempt_at'),
     )
+    event_id: Mapped[int | None] = mapped_column(ForeignKey('events.id', ondelete='RESTRICT'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     event_key: Mapped[str] = mapped_column(String(80))
     collection_id: Mapped[int | None] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
@@ -182,6 +207,7 @@ class Collection(Base):
         CheckConstraint("gift_cost >= 0 AND gift_cost != 'NaN'::numeric", name='collection_cost'),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name='collection_currency'),
     )
+    event_id: Mapped[int | None] = mapped_column(ForeignKey('events.id', ondelete='RESTRICT'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     beneficiary_id: Mapped[int | None] = mapped_column(ForeignKey('employees.id', ondelete='RESTRICT'))
