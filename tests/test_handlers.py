@@ -69,6 +69,7 @@ async def test_menu_by_role(db, telegram, role):
     response = sent_methods(bot)[-1]
     buttons = [button.callback_data for row in response.reply_markup.inline_keyboard for button in row]
     assert ('menu:access' in buttons) == (role == Role.ADMIN)
+    assert ('emp:list:active:0' in buttons) == (role in {Role.ADMIN, Role.MANAGER})
 
 
 @pytest.mark.parametrize('private,inline', [(False, False), (True, True)])

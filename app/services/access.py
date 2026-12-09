@@ -95,6 +95,8 @@ class AccessService:
                 raise InvalidInvitation
         user = await self.repo.add(User(telegram_id=telegram_id, role=invitation.role,
                                         employee_id=invitation.employee_id))
+        if invitation.employee_id is not None:
+            employee.version += 1
         invitation.used_at = now
         invitation.used_by_id = user.id
         await self.repo.session.flush()
@@ -121,4 +123,6 @@ class AccessService:
             target.role = role
         if active is not None:
             target.is_active = active
+        if employee is not None:
+            employee.version += 1
         await self.repo.session.flush()

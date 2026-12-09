@@ -15,7 +15,7 @@ async def main():
     try:
         async with sessions.begin() as session:
             revision = await session.scalar(text('SELECT version_num FROM alembic_version'))
-            if revision != '0001_access':
+            if revision != '0002_employees':
                 raise RuntimeError('Apply Alembic migrations before startup')
             await AccessRepository(session).bootstrap(settings.admin_telegram_ids)
         dispatcher = Dispatcher()
