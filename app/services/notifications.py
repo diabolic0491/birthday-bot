@@ -27,6 +27,8 @@ class NotificationPlanner:
         access = AccessRepository(self.session)
         await access.lock_changes()
         now = now or await access.now()
+        from app.repositories.excel import ExcelRepository
+        await ExcelRepository(self.session).cleanup(now)
         service = ReminderService(self.session)
         settings = await service.repo.settings()
         today = now.astimezone(ZoneInfo(settings.timezone)).date()

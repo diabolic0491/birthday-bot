@@ -6,3 +6,5 @@ pytest>=8,<9
 alembic>=1.14,<2
 pytest-asyncio>=0.24,<2
 APScheduler>=3.10,<4
+openpyxl>=3.1,<4
+defusedxml>=0.7,<1
