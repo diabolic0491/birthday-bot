@@ -6,6 +6,7 @@ from app.config import Settings
 from app.db import create_database
 from app.handlers.access import build_router
 from app.repositories.access import AccessRepository
+from app.scheduler import NotificationScheduler
 
 async def main():
     settings = Settings()
@@ -15,13 +16,19 @@ async def main():
     try:
         async with sessions.begin() as session:
             revision = await session.scalar(text('SELECT version_num FROM alembic_version'))
-            if revision != '0002_employees':
+            if revision != '0003_notifications':
                 raise RuntimeError('Apply Alembic migrations before startup')
             await AccessRepository(session).bootstrap(settings.admin_telegram_ids)
         dispatcher = Dispatcher()
         async with Bot(settings.bot_token.get_secret_value()) as bot:
             dispatcher.include_router(build_router(sessions, (await bot.get_me()).username))
-            await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
+            scheduler = NotificationScheduler(sessions, bot)
+            scheduler.start()
+            try:
+                await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types(),
+                                               close_bot_session=False)
+            finally:
+                await scheduler.close()
     finally:
         await engine.dispose()
 

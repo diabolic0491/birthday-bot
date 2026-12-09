@@ -11,6 +11,7 @@ from app.handlers.common import execute
 from app.keyboards import main_menu
 from app.services.access import InvalidAction
 from app.services.employees import EmployeeService, MANAGERS
+from app.services.reminders import ReminderService
 
 
 HELP = (
@@ -33,7 +34,8 @@ def build_employee_router(sessions):
         employee = await service.get(actor_id, employee_id, private=private)
         telegram_id = await service.telegram_id(actor_id, employee_id, private=private)
         actor = await access.require(actor_id, private=private, roles=MANAGERS)
-        text = employee_card(employee, telegram_id, datetime.now(ZoneInfo('Europe/Minsk')).date())
+        settings = await ReminderService(access.repo.session).calendar_config(actor_id, private=private)
+        text = employee_card(employee, telegram_id, datetime.now(ZoneInfo(settings.timezone)).date(), settings.leap_policy)
         return text, card_keyboard(employee, actor.role)
 
     async def listing(access, actor_id, private, status='active', page=0, query=''):

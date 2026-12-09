@@ -11,13 +11,14 @@ def button(text, data):
     return InlineKeyboardButton(text=text, callback_data=data)
 
 
-def employee_card(employee, telegram_id, today: date):
+def employee_card(employee, telegram_id, today: date, leap_policy='feb28'):
     full_name = ' '.join(filter(None, [employee.last_name, employee.first_name, employee.patronymic]))
     if employee.birth_year is None:
-        birthday = next_birthday(employee.birth_day, employee.birth_month, today)
+        birthday = next_birthday(employee.birth_day, employee.birth_month, today, leap_policy)
         birthday_text = f'{format_date(birthday)} — ближайшее, год рождения не указан'
         if (employee.birth_day, employee.birth_month) == (29, 2):
-            birthday_text += '; для 29 февраля в невисокосный год используется 28 февраля'
+            birthday_text += ('; для 29 февраля в невисокосный год используется '
+                              + ('28 февраля' if leap_policy == 'feb28' else '1 марта'))
     else:
         birthday_text = format_date(date(employee.birth_year, employee.birth_month, employee.birth_day))
     return (

@@ -33,7 +33,7 @@ async def test_migration_roundtrip_and_metadata(db):
     await asyncio.to_thread(command.upgrade, db.config, 'head')
     await asyncio.to_thread(command.check, db.config)
     async with db.engine.connect() as connection:
-        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0002_employees'
+        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0003_notifications'
 
 
 async def test_employee_upgrade_keeps_existing_cards(db):
@@ -47,6 +47,11 @@ async def test_employee_upgrade_keeps_existing_cards(db):
     async with db.engine.connect() as connection:
         row = (await connection.execute(text('SELECT version, birth_day, birth_year FROM employees'))).one()
         assert tuple(row) == (1, 29, None)
+        settings = (await connection.execute(text('SELECT timezone, send_hour, send_minute, leap_policy FROM reminder_settings'))).one()
+        assert tuple(settings) == ('Europe/Minsk', 9, 0, 'feb28')
+        user = (await connection.execute(text('SELECT role, started_at FROM users WHERE telegram_id = 10001'))).one()
+        assert tuple(user) == ('admin', None)
+        assert await connection.scalar(text('SELECT count(*) FROM recipient_chats')) == 0
 
 
 @pytest.mark.parametrize('day,month,year', [(31, 4, None), (30, 2, None), (1, 13, None),

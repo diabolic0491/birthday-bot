@@ -8,6 +8,8 @@ from app.dates import format_date
 from app.keyboards import main_menu
 from app.handlers.common import execute as execute_action
 from app.handlers.employees import build_employee_router
+from app.handlers.reminders import build_reminder_router
+from app.services.reminders import ReminderService
 from app.models import Role
 from app.services.access import InvalidAction
 
@@ -31,13 +33,14 @@ def build_router(sessions, bot_username: str):
     async def menu(service, actor_id, private):
         user = await service.require(actor_id, private=private)
         return (f'🎂 Birthday Bot\nВаша роль: {ROLE_LABELS[user.role]}.\n'
-                'Уведомления пока не реализованы.', main_menu(user.role))
+                'Настройки доступны в меню.', main_menu(user.role))
 
     @router.message(CommandStart())
     async def start(message: Message, command: CommandObject):
         async def action(service, actor_id, private):
             if command.args:
                 await service.redeem(actor_id, command.args, private=private)
+            await ReminderService(service.repo.session).started(actor_id, private=private)
             return await menu(service, actor_id, private)
         await execute(message, action, roles=False)
 
@@ -103,5 +106,6 @@ def build_router(sessions, bot_username: str):
 
     root = Router(name='bot')
     root.include_router(build_employee_router(sessions))
+    root.include_router(build_reminder_router(sessions))
     root.include_router(router)
     return root

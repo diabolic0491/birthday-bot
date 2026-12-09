@@ -14,6 +14,7 @@ from app.db import create_database
 from app.repositories.access import AccessRepository
 from app.services.access import AccessService
 from app.services.employees import EmployeeService
+from app.services.reminders import ReminderService
 
 
 @dataclass
@@ -30,6 +31,10 @@ class Database:
     async def employees(self, method, *args, **kwargs):
         async with self.sessions.begin() as session:
             return await getattr(EmployeeService(session), method)(*args, **kwargs)
+
+    async def reminders(self, method, *args, **kwargs):
+        async with self.sessions.begin() as session:
+            return await getattr(ReminderService(session), method)(*args, **kwargs)
 
 
 @pytest_asyncio.fixture
