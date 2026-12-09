@@ -10,6 +10,7 @@ from app.handlers.common import execute as execute_action
 from app.handlers.employees import build_employee_router
 from app.handlers.reminders import build_reminder_router
 from app.handlers.collections import build_collection_router
+from app.handlers.wishlists import build_wishlist_router
 from app.services.reminders import ReminderService
 from app.models import Role
 from app.services.access import InvalidAction
@@ -106,6 +107,7 @@ def build_router(sessions, bot_username: str):
         await execute(message, menu)
 
     root = Router(name='bot')
+    root.include_router(build_wishlist_router(sessions))
     root.include_router(build_collection_router(sessions))
     root.include_router(build_employee_router(sessions))
     root.include_router(build_reminder_router(sessions))

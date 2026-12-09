@@ -99,7 +99,7 @@ def build_employee_router(sessions):
             if action == 'delete':
                 employee, token = await service.request_delete(actor_id, int(target), private=private)
                 text = (f'Удалить сотрудника №{employee.id}: {employee.last_name} {employee.first_name}?\n'
-                        'Карточка будет удалена, доступ связанной учётной записи отключён, '
+                        'Карточка и её вишлист будут удалены, доступ связанной учётной записи отключён, '
                         'неиспользованные приглашения отозваны. Подтвердите в течение 10 минут.')
                 return text, deletion_keyboard(token)
             if action in {'confirm', 'cancel'}:
