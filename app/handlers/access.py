@@ -6,12 +6,12 @@ from aiogram.types import CallbackQuery, Message
 
 from app.dates import format_date
 from app.keyboards import main_menu
+from app.handlers.common import execute as execute_action
+from app.handlers.employees import build_employee_router
 from app.models import Role
-from app.repositories.access import AccessRepository
-from app.services.access import AccessDenied, AccessService, InvalidAction, InvalidInvitation
+from app.services.access import InvalidAction
 
 
-DENIED = 'Доступ запрещён. Используйте личный чат и действующее приглашение.'
 HELP = (
     'Управление доступом:\n'
     '/invite employee|manager|admin [часы 1–168] [ID сотрудника] — создать приглашение\n'
@@ -26,39 +26,12 @@ def build_router(sessions, bot_username: str):
     router = Router(name='access')
 
     async def execute(event, action, roles=None):
-        message = event.message if isinstance(event, CallbackQuery) else event
-        actor_id = event.from_user.id if event.from_user else 0
-        private = (isinstance(message, Message) and message.chat.type == 'private'
-                   and message.chat.id == actor_id)
-        try:
-            async with sessions.begin() as session:
-                service = AccessService(AccessRepository(session))
-                # Registration is the only action open to an unknown user.
-                if roles is not False:
-                    await service.require(actor_id, private=private, roles=roles)
-                elif not private:
-                    raise AccessDenied
-                result = await action(service, actor_id, private)
-        except AccessDenied:
-            result = (DENIED, None)
-        except InvalidInvitation:
-            result = ('Приглашение недействительно, истекло или уже использовано.', None)
-        except (InvalidAction, ValueError, IndexError):
-            result = ('Действие недоступно или неверный формат команды. /menu', None)
-        # Send only after commit; a Telegram failure cannot roll back a consumed invite.
-        if isinstance(event, CallbackQuery):
-            if result[1] is None:
-                await event.answer(result[0], show_alert=True)
-            else:
-                await event.answer()
-                await message.answer(result[0], reply_markup=result[1])
-        else:
-            await event.answer(result[0], reply_markup=result[1])
+        await execute_action(sessions, event, action, roles)
 
     async def menu(service, actor_id, private):
         user = await service.require(actor_id, private=private)
         return (f'🎂 Birthday Bot\nВаша роль: {ROLE_LABELS[user.role]}.\n'
-                'Модули сотрудников и уведомлений пока не реализованы.', main_menu(user.role))
+                'Уведомления пока не реализованы.', main_menu(user.role))
 
     @router.message(CommandStart())
     async def start(message: Message, command: CommandObject):
@@ -128,4 +101,7 @@ def build_router(sessions, bot_username: str):
     async def fallback(message: Message):
         await execute(message, menu)
 
-    return router
+    root = Router(name='bot')
+    root.include_router(build_employee_router(sessions))
+    root.include_router(router)
+    return root
