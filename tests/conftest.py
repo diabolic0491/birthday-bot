@@ -16,6 +16,7 @@ from app.services.access import AccessService
 from app.services.employees import EmployeeService
 from app.services.reminders import ReminderService
 from app.services.collections import CollectionService
+from app.services.wishlists import WishlistService
 
 
 @dataclass
@@ -40,6 +41,10 @@ class Database:
     async def collections(self, method, *args, **kwargs):
         async with self.sessions.begin() as session:
             return await getattr(CollectionService(session), method)(*args, **kwargs)
+
+    async def wishlists(self, method, *args, **kwargs):
+        async with self.sessions.begin() as session:
+            return await getattr(WishlistService(session), method)(*args, **kwargs)
 
 
 @pytest_asyncio.fixture
