@@ -1,0 +1,61 @@
+import asyncio
+from io import StringIO
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
+
+from app.models import Employee
+
+
+def test_offline_migration():
+    output = StringIO()
+    config = Config('alembic.ini', output_buffer=output)
+    config.attributes['database_url'] = 'postgresql+asyncpg://test:test@localhost/birthday_test'
+    command.upgrade(config, 'head', sql=True)
+    sql = output.getvalue()
+    assert 'CREATE TABLE employees' in sql
+    assert 'CREATE TABLE users' in sql
+    assert 'CREATE TABLE invitations' in sql
+    assert 'UNIQUE (token_digest)' in sql
+
+
+async def test_migration_roundtrip_and_metadata(db):
+    # Verifies actual PostgreSQL DDL and that model changes have a migration.
+    await asyncio.to_thread(command.check, db.config)
+    await asyncio.to_thread(command.upgrade, db.config, 'head')
+    await asyncio.to_thread(command.downgrade, db.config, 'base')
+    async with db.engine.connect() as connection:
+        tables = await connection.run_sync(lambda conn: inspect(conn).get_table_names())
+        assert set(tables) == {'alembic_version'}
+    await asyncio.to_thread(command.upgrade, db.config, 'head')
+    await asyncio.to_thread(command.check, db.config)
+    async with db.engine.connect() as connection:
+        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0001_access'
+
+
+@pytest.mark.parametrize('day,month,year', [(31, 4, None), (30, 2, None), (1, 13, None),
+                                         (29, 2, 2025), (1, 1, 0)])
+async def test_invalid_birth_dates_rejected_by_database(db, day, month, year):
+    with pytest.raises(IntegrityError):
+        async with db.sessions.begin() as session:
+            session.add(Employee(first_name='Тест', last_name='Примеров',
+                                 birth_day=day, birth_month=month, birth_year=year))
+
+
+async def test_unique_employee_link_and_telegram_id(db):
+    from app.models import Role, User
+    with pytest.raises(IntegrityError):
+        async with db.sessions.begin() as session:
+            session.add(User(telegram_id=10001, role=Role.EMPLOYEE))
+    async with db.sessions.begin() as session:
+        employee = Employee(first_name='Тест', last_name='Примеров', birth_day=29, birth_month=2)
+        session.add(employee)
+        await session.flush()
+        employee_id = employee.id
+        session.add(User(telegram_id=10002, role=Role.EMPLOYEE, employee_id=employee_id))
+    with pytest.raises(IntegrityError):
+        async with db.sessions.begin() as session:
+            session.add(User(telegram_id=10003, role=Role.EMPLOYEE, employee_id=employee_id))
