@@ -1,5 +1,6 @@
-from aiogram.types import CallbackQuery, LinkPreviewOptions, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, LinkPreviewOptions, Message
 
+from app.excel import ExcelError
 from app.repositories.access import AccessRepository
 from app.services.access import AccessDenied, AccessService, InvalidAction, InvalidInvitation
 
@@ -24,11 +25,17 @@ async def execute(sessions, event, action, roles=None, *, disable_preview=False)
         result = (DENIED, None)
     except InvalidInvitation:
         result = ('Приглашение недействительно, истекло или уже использовано.', None)
+    except ExcelError:
+        result = ('Excel: проверьте шаблон, значения и размер файла. '
+                  'Лимиты: 2 МБ, один лист, 1000 сотрудников. '
+                  'При конфликте подтверждения загрузите файл заново. /excel_template', None)
     except (InvalidAction, ValueError, IndexError):
         result = ('Действие недоступно или неверный формат команды. /menu', None)
     # Responses follow commit, so Telegram failures cannot roll back a mutation.
     options = {'link_preview_options': LinkPreviewOptions(is_disabled=True)} if disable_preview else {}
-    if isinstance(event, CallbackQuery):
+    if isinstance(result[0], BufferedInputFile):
+        await message.answer_document(result[0])
+    elif isinstance(event, CallbackQuery):
         if result[1] is None:
             await event.answer(result[0], show_alert=True)
         else:
