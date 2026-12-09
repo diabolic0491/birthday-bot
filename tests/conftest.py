@@ -13,6 +13,7 @@ from sqlalchemy.engine import make_url
 from app.db import create_database
 from app.repositories.access import AccessRepository
 from app.services.access import AccessService
+from app.services.employees import EmployeeService
 
 
 @dataclass
@@ -25,6 +26,10 @@ class Database:
         async with self.sessions.begin() as session:
             service = AccessService(AccessRepository(session))
             return await getattr(service, method)(*args, **kwargs)
+
+    async def employees(self, method, *args, **kwargs):
+        async with self.sessions.begin() as session:
+            return await getattr(EmployeeService(session), method)(*args, **kwargs)
 
 
 @pytest_asyncio.fixture

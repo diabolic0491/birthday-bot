@@ -33,7 +33,20 @@ async def test_migration_roundtrip_and_metadata(db):
     await asyncio.to_thread(command.upgrade, db.config, 'head')
     await asyncio.to_thread(command.check, db.config)
     async with db.engine.connect() as connection:
-        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0001_access'
+        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0002_employees'
+
+
+async def test_employee_upgrade_keeps_existing_cards(db):
+    await asyncio.to_thread(command.downgrade, db.config, '0001_access')
+    async with db.engine.begin() as connection:
+        await connection.execute(text(
+            "INSERT INTO employees (first_name, last_name, birth_day, birth_month) "
+            "VALUES ('Тест', 'Примеров', 29, 2)"
+        ))
+    await asyncio.to_thread(command.upgrade, db.config, 'head')
+    async with db.engine.connect() as connection:
+        row = (await connection.execute(text('SELECT version, birth_day, birth_year FROM employees'))).one()
+        assert tuple(row) == (1, 29, None)
 
 
 @pytest.mark.parametrize('day,month,year', [(31, 4, None), (30, 2, None), (1, 13, None),
