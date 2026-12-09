@@ -32,10 +32,10 @@ HELP = (
 )
 STATUS = {'open': 'открыт', 'closed': 'закрыт', 'archived': 'архив'}
 ENTITIES = {'employee': 'сотрудник', 'user': 'пользователь', 'invitation': 'приглашение',
-            'wishlist': 'вишлист',
+            'wishlist': 'вишлист', 'event': 'событие',
             'recipient': 'получатель', 'reminders': 'уведомления', 'calendar': 'календарь',
             'collection': 'сбор', 'participant': 'участник', 'contribution': 'взнос'}
-ACTIONS = {'created': 'создано', 'updated': 'изменено', 'deleted': 'удалено', 'restored': 'восстановлено',
+ACTIONS = {'cancelled': 'отменено', 'created': 'создано', 'updated': 'изменено', 'deleted': 'удалено', 'restored': 'восстановлено',
            'archived': 'архивировано', 'closed': 'закрыто', 'payment': 'взнос учтён', 'refund': 'возврат учтён',
            'included': 'включён', 'excluded': 'исключён', 'joined': 'участвует', 'opted_out': 'добровольный отказ',
            'responsible_reassigned': 'ответственный заменён', 'manual_reminder': 'напоминание запрошено',
@@ -64,7 +64,7 @@ def audit_details(details, currency):
 def fields(text):
     names = {'название': 'title', 'срок': 'deadline', 'взнос': 'fixed_amount', 'цель': 'target',
              'подарок': 'gift_cost', 'ответственный': 'responsible_telegram_id',
-             'именинник': 'beneficiary_id', 'валюта': 'currency'}
+             'именинник': 'beneficiary_id', 'событие': 'event_id', 'валюта': 'currency'}
     values = {}
     for part in text.split(';'):
         key, separator, value = part.strip().partition('=')
@@ -76,7 +76,7 @@ def fields(text):
             if not re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', value):
                 raise InvalidAction
             value = datetime.strptime(value, '%d.%m.%Y').date()
-        elif field in {'beneficiary_id', 'responsible_telegram_id'}:
+        elif field in {'beneficiary_id', 'responsible_telegram_id', 'event_id'}:
             value = int(value) if value else None
         else:
             value = value or None
@@ -164,7 +164,7 @@ def build_collection_router(sessions):
                     return HELP, main_menu(actor.role)
                 data = fields(command.args)
                 collection_id = await service.create(actor_id, data, private=private,
-                    beneficiary_id=data.pop('beneficiary_id', None), currency=data.pop('currency', 'BYN'))
+                    event_id=data.pop('event_id', None), beneficiary_id=data.pop('beneficiary_id', None), currency=data.pop('currency', 'BYN'))
                 return f'Сбор №{collection_id} создан. /collection {collection_id}', None
             if name == 'collection_edit':
                 identifier, separator, text = (command.args or '').partition(' ')

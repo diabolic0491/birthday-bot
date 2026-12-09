@@ -8,6 +8,7 @@ from app.models import AuditLog, Collection, CollectionHiddenUser, CollectionPar
 from app.money import money, ZERO
 from app.repositories.access import AccessRepository
 from app.repositories.collections import CollectionRepository, audit, visible_collection
+from app.services.calendar import CalendarService
 from app.services.access import AccessDenied, AccessService, InvalidAction
 from app.services.collection_privacy import bind_beneficiary_identity, choose_responsible
 from app.services.reminders import ReminderService
@@ -74,8 +75,10 @@ class CollectionService:
         values['gift_cost'] = money(values.get('gift_cost', ZERO))
         return values
 
-    async def create(self, actor_id, data, *, private, beneficiary_id=None, currency='BYN'):
+    async def create(self, actor_id, data, *, private, beneficiary_id=None, currency='BYN', event_id=None):
         actor = await self.authorize(actor_id, private, write=True, staff=True)
+        if event_id is not None:
+            await CalendarService(self.session).inspect(actor_id, event_id, private=private)
         if beneficiary_id is not None:
             await self._employee(beneficiary_id)
             if actor.employee_id == beneficiary_id:
@@ -87,7 +90,7 @@ class CollectionService:
         if values['deadline'] < today:
             raise InvalidAction
         responsible = await self._responsible(beneficiary_id, data.get('responsible_telegram_id'), actor.id)
-        collection = Collection(**values, beneficiary_id=beneficiary_id, responsible_id=responsible,
+        collection = Collection(**values, event_id=event_id, beneficiary_id=beneficiary_id, responsible_id=responsible,
                                 created_by_id=actor.id, currency=currency, opened_on=today)
         self.session.add(collection)
         await self.session.flush()
@@ -157,7 +160,7 @@ class CollectionService:
                    'opted_out': member.opted_out,
                    'remaining': max(ZERO, collection.fixed_amount - paid) if collection.fixed_amount is not None else None}
         return {key: getattr(collection, key) for key in (
-            'id', 'title', 'deadline', 'currency', 'status', 'target', 'fixed_amount', 'gift_cost', 'responsible_id'
+            'id', 'title', 'deadline', 'currency', 'status', 'target', 'fixed_amount', 'gift_cost', 'responsible_id', 'event_id'
         )} | {'total': total, 'balance': total - collection.gift_cost,
              'remaining': max(ZERO, collection.target - total) if collection.target is not None else None,
              'is_responsible': self.responsible(actor, collection), 'own': own}

@@ -13,6 +13,7 @@ from app.models import Employee, NotificationLog, RecipientChat
 from app.reminder_dates import birthday_occurrence, delivery_window, reminder_days
 from app.repositories.access import AccessRepository
 from app.repositories.notifications import NotificationRepository
+from app.services.event_notifications import EventNotifications
 from app.services.reminders import ReminderService
 
 
@@ -52,6 +53,7 @@ class NotificationPlanner:
                         ))
                         count += 1
         from app.services.collection_notifications import CollectionNotifications
+        count += await EventNotifications(self.session).plan(today, settings, recipients)
         return count + await CollectionNotifications(self.session).plan(now)
 
 
@@ -65,6 +67,8 @@ class NotificationWorker:
         return fixed or await AccessRepository(session).now()
 
     async def _prepare(self, session, row, now):
+        if row.kind in ('event', 'monthly_summary'):
+            return await EventNotifications(session).prepare(row, now)
         if row.collection_id is not None:
             from app.services.collection_notifications import CollectionNotifications
             return await CollectionNotifications(session).prepare(row, now)
