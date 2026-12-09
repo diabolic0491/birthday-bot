@@ -33,7 +33,7 @@ async def test_migration_roundtrip_and_metadata(db):
     await asyncio.to_thread(command.upgrade, db.config, 'head')
     await asyncio.to_thread(command.check, db.config)
     async with db.engine.connect() as connection:
-        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0004_collections'
+        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0005_wishlists'
 
 
 async def test_employee_upgrade_keeps_existing_cards(db):
@@ -52,6 +52,21 @@ async def test_employee_upgrade_keeps_existing_cards(db):
         user = (await connection.execute(text('SELECT role, started_at FROM users WHERE telegram_id = 10001'))).one()
         assert tuple(user) == ('admin', None)
         assert await connection.scalar(text('SELECT count(*) FROM recipient_chats')) == 0
+
+
+async def test_wishlist_migration_preserves_money_and_audit(db):
+    from tests.test_collections import setup
+    from app.models import AuditLog
+    from sqlalchemy import func, select
+    identifier, _, _, participant = await setup(db)
+    await db.collections('record', 10001, identifier, participant.id, '12.30', 'payment', 'preserved', private=True)
+    async with db.sessions() as session:
+        before = await session.scalar(select(func.count()).select_from(AuditLog))
+    await asyncio.to_thread(command.downgrade, db.config, '0004_collections')
+    await asyncio.to_thread(command.upgrade, db.config, 'head')
+    assert str((await db.collections('report', 10001, identifier, private=True))['total']) == '12.30'
+    async with db.sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(AuditLog)) == before
 
 
 @pytest.mark.parametrize('day,month,year', [(31, 4, None), (30, 2, None), (1, 13, None),
