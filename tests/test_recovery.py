@@ -1,0 +1,124 @@
+"""Full PostgreSQL 16 recovery drill using synthetic data and a fake sender."""
+import asyncio
+from datetime import timedelta
+import os
+import uuid
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+
+from app.db import create_database
+from app.excel import HEADERS, workbook_bytes
+from app.models import Base, ContributionTransaction, NotificationLog, Role
+from app.repositories.access import AccessRepository
+from app.repositories.notifications import NotificationRepository
+from app.services.access import AccessDenied, AccessService, InvalidInvitation
+from app.services.calendar import CalendarService
+from app.services.collections import CollectionService
+from app.services.excel import ExcelService
+from app.services.notifications import NotificationPlanner, NotificationWorker
+from app.services.wishlists import WishlistService
+from scripts.backup import BackupError, DatabaseTools, backup, restore
+from tests.test_access import invite, register
+from tests.test_collections import setup
+from tests.test_notifications import Sender
+
+
+async def table_snapshot(sessions):
+    async with sessions() as session:
+        return {name: [dict(row) for row in (await session.execute(
+            select(table).order_by(*table.primary_key.columns))).mappings()]
+                for name, table in Base.metadata.tables.items()}
+
+
+async def test_real_backup_restore_preserves_business_state_and_queue(db, tmp_path):
+    container = os.environ.get('BACKUP_TEST_CONTAINER')
+    if not container:
+        pytest.skip('Set BACKUP_TEST_CONTAINER for the PostgreSQL 16 backup/restore drill')
+    tools = DatabaseTools(container=container)
+    parsed = make_url(os.environ['TEST_DATABASE_URL'])
+    assert await asyncio.to_thread(tools.source_name) == parsed.database
+    identifier, _, _, participant = await setup(db)
+    await db.collections('record', 10001, identifier, participant.id, '7.50', 'payment',
+                         'recovery-payment', private=True)
+    await db.wishlists('create', 10002, {'title': 'Синтетическое пожелание'}, private=True)
+    await register(db, 10004, Role.MANAGER)
+    await db.call('change_user', 10001, 10004, active=False, private=True)
+    _, invitation_token = await invite(db)
+    await db.reminders('started', 10003, private=True)
+    async with db.sessions.begin() as session:
+        now = await AccessRepository(session).now()
+        day = now.astimezone(ZoneInfo('Europe/Minsk')).date()
+        event_id = await CalendarService(session).save(
+            10001, {'title': 'Синтетическая встреча', 'starts_on': day + timedelta(days=1), 'days': [1]},
+            private=True)
+        _, _, errors, import_token = await ExcelService(session).preview(
+            10001, workbook_bytes(HEADERS, [['Тест', 'Восстановленный', None, 2, 3]]), private=True)
+        assert not errors
+        await NotificationPlanner(session).plan(now)
+        pending = await session.scalar(select(NotificationLog).where(NotificationLog.collection_id == identifier))
+        assert pending is not None
+        pending.status, pending.attempts = 'sending', 1
+        pending.claim_token, pending.lease_until = 'synthetic_claim', now - timedelta(seconds=1)
+        pending_id = pending.id
+        sent = await session.scalar(select(NotificationLog).where(NotificationLog.event_id == event_id))
+        assert sent is not None
+        sent.status, sent.sent_at, sent.telegram_message_id = 'sent', now, 77
+        sent_id = sent.id
+    snapshot = await table_snapshot(db.sessions)
+    folder = tmp_path / 'recovery-copy'
+    await asyncio.to_thread(backup, tools, folder)
+    target = 'birthday_restore_test_' + uuid.uuid4().hex[:16]
+    engine = None
+    created = False
+    try:
+        await asyncio.to_thread(restore, tools, folder, target)
+        created = True
+        engine, sessions = create_database(parsed.set(database=target),
+                                          connect_args=db.config.attributes['connect_args'])
+        assert await table_snapshot(sessions) == snapshot
+        with pytest.raises(BackupError):
+            await asyncio.to_thread(restore, tools, folder, target)
+        async with sessions.begin() as session:
+            access = AccessService(AccessRepository(session))
+            await AccessRepository(session).bootstrap([10004])
+            with pytest.raises(AccessDenied):
+                await access.require(10004, private=True)
+            with pytest.raises(AccessDenied):
+                await CollectionService(session).report(10002, identifier, private=True)
+            report = await CollectionService(session).report(10003, identifier, private=True)
+            assert str(report['own']['paid']) == '7.50'
+            assert (await WishlistService(session).list(10002, private=True))['items'][0]['title'] == 'Синтетическое пожелание'
+            assert await CalendarService(session).inspect(10001, event_id, private=True)
+            assert await ExcelService(session).confirm(10001, import_token, private=True) == 1
+            await access.redeem(10005, invitation_token, private=True)
+        async with sessions.begin() as session:
+            with pytest.raises(InvalidInvitation):
+                await AccessService(AccessRepository(session)).redeem(10006, invitation_token, private=True)
+        with pytest.raises(DBAPIError):
+            async with sessions.begin() as session:
+                await session.execute(update(ContributionTransaction).values(amount=99))
+        async with sessions.begin() as session:
+            assert (await session.get(NotificationLog, sent_id)).status == 'sent'
+            claim = await NotificationRepository(session).claim(now + timedelta(minutes=1))
+            assert claim and claim[0] == pending_id
+            row = await session.get(NotificationLog, pending_id)
+            assert row.uncertain and row.attempts == 2 and row.claim_token != 'synthetic_claim'
+        sender = Sender()
+        worker = NotificationWorker(sessions, sender)
+        future = now + timedelta(days=2)
+        while await worker.run_one(future):
+            pass
+        assert sender.calls == []
+        async with sessions() as session:
+            assert (await session.get(NotificationLog, sent_id)).status == 'sent'
+    finally:
+        if engine is not None:
+            await engine.dispose()
+        if created:
+            # Remove only the unique scratch database created by this synthetic test.
+            await asyncio.to_thread(tools.run,
+                                    'exec dropdb --username="$POSTGRES_USER" --maintenance-db=template1 -- "$1"', target)
