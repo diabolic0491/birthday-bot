@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from app.models import Invitation, Role, User
 from app.repositories.access import AccessRepository
+from app.repositories.collections import audit
 
 
 class AccessDenied(Exception):
@@ -56,16 +57,18 @@ class AccessService:
             employee_id=employee_id, created_by_id=actor.id,
             created_at=now, expires_at=now + timedelta(hours=hours),
         ))
+        audit(self.repo.session, actor.id, 'invitation', invitation.id, 'created', {'role': role.value})
         return invitation, token
 
     async def revoke_invitation(self, actor_id: int, invitation_id: int, *, private: bool):
         await self.repo.lock_changes()
-        await self.require(actor_id, private=private, roles={Role.ADMIN})
+        actor = await self.require(actor_id, private=private, roles={Role.ADMIN})
         invitation = await self.repo.invitation(invitation_id)
         if invitation is None or invitation.used_at is not None:
             raise InvalidAction
         if invitation.revoked_at is None:
             invitation.revoked_at = await self.repo.now()
+            audit(self.repo.session, actor.id, 'invitation', invitation.id, 'revoked')
         await self.repo.session.flush()
 
     async def redeem(self, telegram_id: int, token: str, *, private: bool):
@@ -97,15 +100,18 @@ class AccessService:
                                         employee_id=invitation.employee_id))
         if invitation.employee_id is not None:
             employee.version += 1
+            from app.services.collection_privacy import bind_beneficiary_identity
+            await bind_beneficiary_identity(self.repo.session, employee.id, user.id)
         invitation.used_at = now
         invitation.used_by_id = user.id
+        audit(self.repo.session, user.id, 'invitation', invitation.id, 'redeemed')
         await self.repo.session.flush()
         return user
 
     async def change_user(self, actor_id: int, target_id: int, *, private: bool,
                           role: Role | None = None, active: bool | None = None):
         await self.repo.lock_changes()
-        await self.require(actor_id, private=private, roles={Role.ADMIN})
+        actor = await self.require(actor_id, private=private, roles={Role.ADMIN})
         target = await self.repo.user(target_id)
         if target is None or (role is None and active is None):
             raise InvalidAction
@@ -125,4 +131,6 @@ class AccessService:
             target.is_active = active
         if employee is not None:
             employee.version += 1
+        audit(self.repo.session, actor.id, 'user', target.id, 'access_changed',
+              {'role': target.role.value, 'active': target.is_active})
         await self.repo.session.flush()

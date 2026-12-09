@@ -2,8 +2,10 @@ import hashlib
 import re
 import secrets
 from datetime import date, timedelta
+from sqlalchemy import select
 
-from app.models import Employee, EmployeeDeletion, Role
+from app.models import Collection, CollectionParticipant, Employee, EmployeeDeletion, Role
+from app.repositories.collections import audit
 from app.repositories.access import AccessRepository
 from app.repositories.employees import EmployeeRepository
 from app.services.access import AccessDenied, AccessService, InvalidAction
@@ -86,6 +88,8 @@ class EmployeeService:
         if not employee.is_active:
             await self._protect_admin(target)
         target.employee_id = employee.id
+        from app.services.collection_privacy import bind_beneficiary_identity
+        await bind_beneficiary_identity(self.session, employee.id, target.id)
 
     async def _protect_admin(self, user):
         if user and user.is_active and user.role == Role.ADMIN:
@@ -101,6 +105,7 @@ class EmployeeService:
         employee = await self.repo.add(Employee(**values))
         if 'telegram_id' in data:
             await self._link(actor, employee, data['telegram_id'])
+        audit(self.session, actor.id, 'employee', employee.id, 'created', {'fields': sorted(data)})
         await self.session.flush()
         return employee
 
@@ -113,6 +118,7 @@ class EmployeeService:
         for key, value in values.items():
             setattr(employee, key, value)
         employee.version += 1
+        audit(self.session, actor.id, 'employee', employee.id, 'updated', {'fields': sorted(data)})
         await self.session.flush()
         return employee
 
@@ -146,12 +152,14 @@ class EmployeeService:
         if employee.is_active != active:
             employee.is_active = active
             employee.version += 1
+            audit(self.session, actor.id, 'employee', employee.id, 'restored' if active else 'archived')
         await self.session.flush()
         return employee
 
     async def request_delete(self, actor_id, employee_id, *, private):
         actor = await self._authorize(actor_id, private, write=True, admin=True)
         employee = await self._get(employee_id)
+        await self._deletable(employee_id)
         await self._protect_admin(await self.access_repo.employee_user(employee_id))
         await self.repo.clear_deletions(employee_id, actor.id)
         token = secrets.token_urlsafe(18)
@@ -162,6 +170,13 @@ class EmployeeService:
         ))
         await self.session.flush()
         return employee, token
+
+    async def _deletable(self, employee_id):
+        beneficiary = await self.session.scalar(select(Collection.id).where(Collection.beneficiary_id == employee_id).limit(1))
+        participant = await self.session.scalar(select(CollectionParticipant.id).where(
+            CollectionParticipant.employee_id == employee_id).limit(1))
+        if beneficiary is not None or participant is not None:
+            raise InvalidAction
 
     async def confirm_delete(self, actor_id, token, *, private, cancel=False):
         actor = await self._authorize(actor_id, private, write=True, admin=True)
@@ -178,5 +193,7 @@ class EmployeeService:
             return
         if employee.version != request.employee_version:
             raise InvalidAction
+        await self._deletable(employee.id)
         await self._protect_admin(await self.access_repo.employee_user(employee.id))
         await self.repo.delete(employee, await self.access_repo.now())
+        audit(self.session, actor.id, 'employee', employee.id, 'deleted')
