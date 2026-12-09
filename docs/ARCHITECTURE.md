@@ -1,12 +1,12 @@
 # Архитектура
 Python 3.12, aiogram 3 (long polling), PostgreSQL 16, SQLAlchemy async, asyncpg,
-Alembic, APScheduler 3, Docker Compose. openpyxl планируется на этапе Excel.
+Alembic, APScheduler 3, Docker Compose. openpyxl и defusedxml обслуживают Excel.
 Слои: handlers/keyboards -> services (права и бизнес-правила) -> repositories -> PostgreSQL.
 В этапе 2 реализованы `handlers/access.py`, `services/access.py`, `repositories/access.py`.
 Scheduler вызывает отдельный сервис уведомлений;
 даты форматируются централизованно.
 Планируемые таблицы: employees, users, invitations, departments, events, collections, collection_participants, contribution_transactions, reminder_settings, recipient_chats, nonworking_days, notification_logs, audit_logs. Суммы NUMERIC, уникальные ключи для получателя/события/даты/типа уведомления. Проверка доступа и конфиденциальности в сервисах, не только кнопках.
-Реализованы polling, функции дат, SQLAlchemy async и Alembic (`0001_access`–`0006_events`),
+Реализованы polling, функции дат, SQLAlchemy async и Alembic (`0001_access`–`0007_excel`),
 таблицы `employees`, `users`, `invitations`. Карточка сотрудника содержит поля ТЗ,
 год рождения необязателен. Отдел пока строка; справочник departments ещё не реализован.
 Telegram ID (BIGINT UNIQUE) принадлежит пользователю; nullable UNIQUE employee_id
@@ -206,7 +206,7 @@ fencing и повторы. Открытие/3/1/0 объединяются по 
 
 ## Вишлисты
 
-Миграция `0006_events` создаёт wishlist_items: владелец-employee, обязательный
+Миграция `0005_wishlists` создаёт wishlist_items: владелец-employee, обязательный
 title, nullable HTTP(S) url и estimated_cost NUMERIC(14,2), currency BYN по умолчанию,
 время создания/изменения. Индекс (employee_id, id) обслуживает пагинацию. Пустой
 вишлист не требует отдельной записи. Ограничения БД запрещают пустое название,
@@ -260,3 +260,29 @@ upsert и уникальный ключ. NotificationWorker маршрутизи
 Длинное сообщение ограничивается размером Telegram с командой полной пагинации.
 Миграция 0006_events сохраняет прежние таблицы и добавляет nullable event_id
 в collections/notification_logs. Отмена события не меняет денежную историю.
+
+## Excel
+
+app/excel.py ограничивает размер ZIP и координаты XML до загрузки openpyxl,
+проверяет один лист и точный шаблон, отвергает формулы/ошибки и неподдерживаемые
+вложения. defusedxml ограничивает XML entities. Экспортер явно задаёт строковый
+тип пользовательским ячейкам, Decimal сериализует точным текстом.
+Даты проходят общий formatter с отдельным столбцом дня недели.
+Документы формируются без постоянного хранилища файлов, стандартные временные
+файлы openpyxl удаляются библиотекой после сохранения книги.
+
+ExcelRepository читает сотрудников и хранит EmployeeImport. ExcelService повторно
+использует проверки EmployeeService, CalendarService и CollectionService.
+Миграция 0007_excel хранит хэш токена, инициатора, нормализованный JSON payload,
+TTL и время исполнения. Общая advisory-блокировка сериализует предпросмотр,
+подтверждение, проверки дублей и обычные изменения карточек/прав.
+Подтверждение атомарно создаёт все карточки и аудит, очищает payload, сохраняет
+consumed_at для безопасного повтора. Отмена удаляет запрос, планировщик очищает
+просроченные записи. Новый предпросмотр заменяет прежний запрос инициатора.
+
+Обработчики сначала проверяют личный чат и роль до загрузки Telegram.
+LimitedBuffer проверяет фактические байты, дополнительно к метаданным документа.
+Общий execute отправляет BufferedInputFile после успешного commit.
+Экспорт требует admin в сервисе и использует visible_collection и report/participants,
+сохраняя birthday-deny и ограничения индивидуальных сумм. Файлы и их содержимое
+не попадают в аудит. Превышение лимита выгрузки вызывает отказ всей операции.
