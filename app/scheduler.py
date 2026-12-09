@@ -1,0 +1,49 @@
+import asyncio
+import logging
+from datetime import datetime, timezone
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from app.services.notifications import NotificationPlanner, NotificationWorker
+
+
+class NotificationScheduler:
+    def __init__(self, sessions, bot):
+        self.sessions = sessions
+        self.bot = bot
+        self.scheduler = AsyncIOScheduler(timezone='UTC')
+        self.tasks = set()
+
+    async def send(self, chat_id, text):
+        message = await self.bot.send_message(chat_id, text)
+        return message.message_id
+
+    async def tick(self):
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        try:
+            async with self.sessions.begin() as session:
+                await NotificationPlanner(session).plan()
+            worker = NotificationWorker(self.sessions, self.send)
+            for _ in range(100):
+                if not await worker.run_one():
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Do not let APScheduler print exceptions with DB/API parameters.
+            logging.getLogger(__name__).error('Notification tick failed; durable jobs will be retried')
+        finally:
+            self.tasks.discard(task)
+
+    def start(self):
+        self.scheduler.add_job(self.tick, 'interval', seconds=30, max_instances=1,
+                               coalesce=True, misfire_grace_time=60,
+                               next_run_time=datetime.now(timezone.utc), id='birthday_reminders')
+        self.scheduler.start()
+
+    async def close(self):
+        self.scheduler.shutdown(wait=False)
+        await asyncio.sleep(0)  # shutdown is scheduled on the event loop by APScheduler
+        if self.tasks:
+            await asyncio.gather(*list(self.tasks), return_exceptions=True)
