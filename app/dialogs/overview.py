@@ -1,21 +1,20 @@
 from zoneinfo import ZoneInfo
 
 from app.dates import format_date, next_birthday
+from app.models import Role
 from app.repositories.access import AccessRepository
 from app.repositories.events import EventRepository
 from app.services.reminders import ReminderService
 
 
 async def menu_text(session, role):
-    from app.models import Role
-    role_name = {Role.ADMIN: 'администратор', Role.MANAGER: 'менеджер', Role.EMPLOYEE: 'сотрудник'}[role]
-    heading = f'🎂 Birthday Bot\nВаша роль — {role_name}.\n'
+    if role == Role.EMPLOYEE:
+        return 'Привет! Здесь твой профиль и пожелания.'
     settings = await ReminderService(session).repo.settings()
     today = (await AccessRepository(session).now()).astimezone(ZoneInfo(settings.timezone)).date()
     people = await EventRepository(session).birthdays()
-    if not people:
-        return heading + 'Активных дней рождения пока нет. Выберите раздел.'
-    person = min(people, key=lambda row: (next_birthday(row.birth_day, row.birth_month, today, settings.leap_policy),
-                                         row.last_name, row.first_name, row.id))
-    day = next_birthday(person.birth_day, person.birth_month, today, settings.leap_policy)
-    return heading + f'Ближайший день рождения\n{person.last_name} {person.first_name}\n{format_date(day)}\nВыберите раздел.'
+    people.sort(key=lambda row: (next_birthday(row.birth_day, row.birth_month, today, settings.leap_policy),
+                                 row.last_name, row.first_name, row.id))
+    return 'Ближайшие дни рождения\n' + ('\n'.join(
+        f'{p.first_name} {p.last_name} · {format_date(next_birthday(p.birth_day, p.birth_month, today, settings.leap_policy))}'
+        for p in people[:3]) or 'Пока нет сотрудников.')

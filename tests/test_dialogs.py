@@ -27,12 +27,8 @@ async def answer(bot, dispatcher, text, actor=10001):
 
 async def preview_employee(bot, dispatcher):
     await dispatcher.feed_update(bot, callback_update(data='emp:add'))
-    await answer(bot, dispatcher, 'Примеров')
-    await answer(bot, dispatcher, 'Тест')
-    await click(bot, dispatcher, 'Пропустить')
+    await answer(bot, dispatcher, 'Тест Примеров')
     await answer(bot, dispatcher, '29.02')
-    for _ in range(4):
-        await click(bot, dispatcher, 'Пропустить')
 
 
 async def test_employee_creation_preview_and_double_click(db, telegram):
@@ -52,18 +48,14 @@ async def test_validation_back_preview_edit_cancel(db, telegram):
     await dispatcher.feed_update(bot, callback_update(data='emp:add'))
     await answer(bot, dispatcher, 'x' * 101)
     assert 'Шаг 1' in last_view(bot).text and 'Проверьте' in last_view(bot).text
-    await answer(bot, dispatcher, 'Примеров')
+    await answer(bot, dispatcher, 'Тест Примеров')
     await click(bot, dispatcher, 'Назад')
-    await answer(bot, dispatcher, 'Образцов')
-    await answer(bot, dispatcher, 'Тест')
-    await click(bot, dispatcher, 'Пропустить')
+    await answer(bot, dispatcher, 'Тест Образцов')
     await answer(bot, dispatcher, '31.02')
-    assert 'Шаг 4' in last_view(bot).text
+    assert 'Шаг 2' in last_view(bot).text
     await answer(bot, dispatcher, '29.02')
-    for _ in range(4):
-        await click(bot, dispatcher, 'Пропустить')
     await click(bot, dispatcher, 'Изменить — Имя')
-    await answer(bot, dispatcher, 'Пример')
+    await answer(bot, dispatcher, 'Пример Образцов')
     assert 'Пример' in last_view(bot).text
     await click(bot, dispatcher, 'Отмена')
     assert (await db.employees('search', 10001, private=True))[1] == 0
@@ -74,7 +66,7 @@ async def test_stale_button_and_cross_user_nonce(db, telegram):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, callback_update(data='emp:add'))
     old = find(bot, 'Назад')
-    await answer(bot, dispatcher, 'Примеров')
+    await answer(bot, dispatcher, 'Тест Примеров')
     await dispatcher.feed_update(bot, callback_update(data=old))
     assert 'устарела' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data='emp:add', actor=10002))
@@ -110,7 +102,7 @@ async def test_expiry_restart_and_command_interruption(db, telegram):
 async def test_navigation_requires_abandon_confirmation(db, telegram):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, callback_update(data='emp:add'))
-    await answer(bot, dispatcher, 'Примеров')
+    await answer(bot, dispatcher, 'Тест Примеров')
     await dispatcher.feed_update(bot, callback_update(data='menu:home'))
     assert 'незавершённый' in last_view(bot).text
     await click(bot, dispatcher, 'Продолжить')

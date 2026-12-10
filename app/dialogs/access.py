@@ -101,7 +101,7 @@ class AccountForm(InvitationForm):
         await repo.lock_changes()
         current, _ = await self.initial(session, actor_id, True, draft['target'])
         if current != draft['snapshot']:
-            text = 'Доступ изменился. Проверьте актуальные настройки.\n' + await self.preview(session, {'values': current})
+            text = 'Доступ изменился. Проверьте актуальные настройки.\n' + await self.preview(session, {**draft, 'values': current})
             raise DialogConflict((text, InlineKeyboardMarkup(inline_keyboard=[[button('Открыть пользователя', f'ux:account:{draft["target"]}:0')]])))
         await AccessService(repo).change_user(actor_id, draft['target'], private=True,
                                               role=Role(draft['values']['role']), active=draft['values']['active'] == 'on')

@@ -9,7 +9,7 @@ from app.dates import format_date
 from app.dialogs.core import button, respond
 from app.models import Role
 from app.repositories.access import AccessRepository
-from app.services.access import AccessService, AccessDenied, InvalidAction
+from app.services.access import AccessService, AccessDenied, SectionUnavailable, InvalidAction
 from app.services.audit import AuditService
 from app.services.dialog_choices import DialogChoiceService
 from app.services.calendar import CalendarService
@@ -37,8 +37,8 @@ def nav(text, screen, value='', page=0):
     return button(text, Navigation(screen=screen, value=str(value), page=page).pack())
 
 
-def markup(rows):
-    return InlineKeyboardMarkup(inline_keyboard=[*rows, [button('Главное меню', 'menu:home')]])
+def markup(rows, *, home=True):
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, *([[button('Главное меню', 'menu:home')]] if home else [])])
 
 
 class Browser:
@@ -54,22 +54,42 @@ class Browser:
         try:
             async with self.sessions.begin() as session:
                 actor = await AccessService(AccessRepository(session)).require(actor_id, private=private)
+                if screen not in {'profile'} and actor.role not in STAFF:
+                    raise AccessDenied
                 text, rows = 'Выберите действие.', []
                 draft = {'choice_page': page, 'query': query}
-                if screen == 'access':
+                if screen == 'profile':
+                    from app.services.profiles import ProfileService
+                    from app.dialogs.profiles import profile_text, profile_keyboard
+                    person = await ProfileService(session).get(actor_id, private=private)
+                    settings = await ReminderService(session).repo.settings()
+                    text = profile_text(person, leap_policy=settings.leap_policy)
+                    rows = profile_keyboard(actor.role).inline_keyboard if person else [[nav('Заполнить', 'form', 'profile')],
+                                                                             [button('Назад', 'menu:home')]]
+                elif screen == 'employee_more':
+                    person = await EmployeeService(session).get(actor_id, int(value), private=private)
+                    text = f'{person.first_name} {person.last_name}'
+                    for label, item in [('Отдел', person.department), ('Должность', person.position),
+                                        ('Комментарий', person.comment),
+                                        ('Дата приёма', format_date(person.hired_on) if person.hired_on else None)]:
+                        if item:
+                            text += f'\n{label}: {item}'
+                    rows = [[button('Редактировать', f'emp:edit:{person.id}')],
+                            [button('Назад', f'emp:card:{person.id}')]]
+                elif screen == 'access':
                     await AccessService(AccessRepository(session)).require(actor_id, private=private, roles={Role.ADMIN})
                     text = 'Управление доступом'
                     rows = [[nav('Создать приглашение', 'form', 'invite')], [nav('Пользователи', 'users')],
                             [nav('Приглашения', 'invitations')]]
                 elif screen == 'users':
                     choices = await selections.users(session, actor_id, draft)
-                    text = f'Пользователи. Страница {page + 1}.'
+                    text = 'Пользователи' + (f' · страница {page + 1}' if page else '')
                     rows = [[nav(label, 'account', key)] for key, label in choices]
                     self.pages(rows, screen, value, page, len(choices))
                 elif screen == 'invitations':
                     await AccessService(AccessRepository(session)).require(actor_id, private=private, roles={Role.ADMIN})
                     invitations = await DialogChoiceService(session).invitations(actor_id, private=private, page=page)
-                    text = f'Приглашения. Страница {page + 1}.'
+                    text = 'Приглашения' + (f' · страница {page + 1}' if page else '')
                     roles = {Role.ADMIN: 'администратор', Role.MANAGER: 'менеджер', Role.EMPLOYEE: 'сотрудник'}
                     for row in invitations:
                         text += f'\n№{row["id"]} · {roles[row["role"]]} · {row["status"]}'
@@ -80,20 +100,22 @@ class Browser:
                 elif screen == 'employees':
                     status = value if value in ('active', 'archived', 'all') else 'active'
                     people, total = await EmployeeService(session).search(actor_id, private=private, status=status, page=page, query=query)
-                    text = f'Сотрудники. Страница {page + 1}. Всего: {total}.\nДля поиска отправьте фамилию или имя.'
-                    rows = [[button(f'{p.last_name} {p.first_name} · №{p.id}', f'emp:card:{p.id}')] for p in people]
+                    text = f'Сотрудники: {total}. Поиск — напиши имя или фамилию.' + (f' Страница {page + 1}.' if page else '')
+                    rows = [[button(f'{p.last_name} {p.first_name}' + (f' · №{p.id}' if sum(x.last_name == p.last_name and x.first_name == p.first_name for x in people) > 1 else ''), f'emp:card:{p.id}')] for p in people]
                     rows += [[nav('Активные', 'employees', 'active'), nav('Архив', 'employees', 'archived')],
-                             [button('Добавить сотрудника', 'emp:add')]]
+                             [button('Добавить', 'emp:add')]]
+                    if actor.role == Role.ADMIN:
+                        rows.append([nav('Пригласить', 'form', 'invite')])
                     self.pages(rows, screen, status, page, len(people))
                 elif screen == 'wishlists':
                     choices = await WishlistService(session).directory(actor_id, private=private, query=query, page=page)
-                    text = f'Вишлисты коллег. Страница {page + 1}.\nДля поиска отправьте имя или фамилию.'
+                    text = 'Пожелания сотрудников. Поиск — напиши имя или фамилию.' + (f' Страница {page + 1}.' if page else '')
                     rows = [[button(p['name'], f'wish:list:{p["id"]}:0')] for p in choices]
                     rows.append([button('Мой вишлист', 'wish:own')])
                     self.pages(rows, screen, value, page, len(choices))
                 elif screen == 'events':
                     choices = await selections.events(session, actor_id, draft)
-                    text = f'События. Страница {page + 1}.\nДля поиска отправьте название.'
+                    text = 'События. Поиск — напиши название.' + (f' Страница {page + 1}.' if page else '')
                     rows = [[nav(label, 'event', key)] for key, label in choices]
                     rows.append([nav('Создать событие', 'form', 'event')])
                     self.pages(rows, screen, value, page, len(choices))
@@ -113,23 +135,56 @@ class Browser:
                     if actor.role == Role.ADMIN:
                         rows.append([nav('Общие настройки', 'settings')])
                 elif screen == 'settings':
+                    text = 'Настройки'
+                    recipient = await ReminderService(session).repo.recipient(actor_id)
+                    if recipient and recipient.authorized:
+                        rows.append([nav('Мои уведомления', 'notify')])
+                    if actor.employee_id:
+                        rows.append([nav('Мой профиль', 'profile'), button('Мои пожелания', 'wish:own')])
+                    if actor.role == Role.MANAGER:
+                        rows.append([nav('Импорт Excel', 'excel')])
+                    if actor.role == Role.ADMIN:
+                        rows += [[nav('Время и календарь', 'notification_settings')],
+                                 [nav('Получатели', 'recipients'), nav('Доступ', 'access')],
+                                 [nav('Excel', 'excel'), nav('Журнал', 'journal')], [nav('Аудит', 'audit')]]
+                elif screen == 'notification_settings':
                     await ReminderService(session).authorize(actor_id, private, admin=True)
-                    text = 'Общие настройки'
-                    rows = [[nav('Время, зона и 29 февраля', 'form', 'settings')],
-                            [nav('Рабочий календарь', 'form', 'workday'), nav('Даты календаря', 'workdays')],
-                            [nav('Группы и получатели', 'recipients'), nav('Подключить группу', 'form', 'group')],
-                            [nav('Журнал отправок', 'journal'), nav('Аудит', 'audit')]]
-                elif screen in ('journal', 'recipients'):
-                    entries = await ReminderService(session).journal(actor_id, private=private, page=page, recipients=screen == 'recipients')
-                    text = 'Получатели' if screen == 'recipients' else 'Журнал отправок'
+                    text = 'Уведомления'
+                    rows = [[nav('Время и 29 февраля', 'form', 'settings')],
+                            [nav('Выходные', 'form', 'workday'), nav('Рабочий календарь', 'workdays')],
+                            [nav('Назад', 'settings')]]
+                elif screen == 'recipients':
+                    await ReminderService(session).authorize(actor_id, private, admin=True)
+                    choices = await DialogChoiceService(session).users(actor_id, private=private, staff=True, page=page)
+                    text = 'Получатели: выбери руководителя, который уже открыл бота.'
+                    for key, label in choices:
+                        user = await AccessRepository(session).user(int(key))
+                        if user.started_at is not None:
+                            row = await ReminderService(session).repo.recipient(int(key))
+                            text_label = ('✓ ' if row and row.authorized and row.enabled else '') + label
+                            rows.append([nav(text_label, 'assign', key)])
+                    self.pages(rows, screen, value, page, len(choices))
+                    rows.append([nav('Назад', 'settings')])
+                elif screen == 'assign':
+                    await ReminderService(session).authorize(actor_id, private, admin=True)
+                    user = await AccessRepository(session).user(int(value))
+                    if user is None or user.role not in STAFF or not user.is_active or user.started_at is None:
+                        raise AccessDenied
+                    recipient = await ReminderService(session).repo.recipient(int(value))
+                    text = 'Назначить получателем личных уведомлений?'
+                    rows = [[nav('Включить', 'assign_on', value), nav('Отключить', 'assign_off', value)],
+                            [nav('Назад', 'recipients')]]
+                elif screen in ('assign_on', 'assign_off'):
+                    await ReminderService(session).assign(actor_id, int(value), screen == 'assign_on', private=private)
+                    text = 'Сохранено.'
+                    rows = [[nav('Получатели', 'recipients')]]
+                elif screen == 'journal':
+                    entries = await ReminderService(session).journal(actor_id, private=private, page=page)
+                    text = 'Журнал отправок'
+                    statuses = {'pending': 'ожидает', 'sending': 'отправляется', 'retry': 'повтор',
+                                'sent': 'отправлено', 'skipped': 'пропущено', 'failed': 'ошибка'}
                     for row in entries:
-                        if screen == 'recipients':
-                            text += f'\n№{row.id} · {"группа" if row.kind == "group" else "личный"} · {"вкл." if row.enabled else "выкл."}'
-                            if row.kind == 'group':
-                                rows.append([nav(f'Настроить группу №{row.id}', 'group', row.chat_id)])
-                        else:
-                            statuses = {'pending': 'ожидает', 'sending': 'отправляется', 'retry': 'повтор', 'sent': 'отправлено', 'skipped': 'пропущено', 'failed': 'ошибка'}
-                            text += f'\n№{row.id} · {format_date(row.occurrence)} · {statuses[row.status]}'
+                        text += f'\n№{row.id} · {format_date(row.occurrence)} · {statuses[row.status]}'
                     self.pages(rows, screen, value, page, len(entries), size=10)
                 elif screen == 'workdays':
                     year = int(value) if value else datetime.now(ZoneInfo('Europe/Minsk')).year
@@ -149,22 +204,28 @@ class Browser:
                     rows = [[nav('Скачать шаблон', 'template'), nav('Импорт сотрудников', 'upload')]]
                     if actor.role == Role.ADMIN:
                         rows += [[nav('Экспорт сотрудников', 'export', 'employees'), nav('Экспорт событий', 'export', 'events')],
-                                 [nav('Экспорт календаря', 'form', 'export_calendar')],
-                                 [nav('Экспорт сборов', 'export', 'collections'), nav('Отчёт сбора', 'reports')]]
+                                 [nav('Экспорт календаря', 'form', 'export_calendar')]]
                 elif screen in ('collections', 'reports'):
-                    status = value if value in ('open', 'closed', 'archived', 'all') else 'open'
-                    entries = await CollectionService(session).list(actor_id, private=private, status=status, page=page)
-                    text = f'{"Отчёты" if screen == "reports" else "Сборы"}. Страница {page + 1}.'
-                    rows = [[button(row['title'], f'collect:card:{row["id"]}')] for row in entries]
-                    rows.append([nav('Активные', screen, 'open'), nav('Закрытые', screen, 'closed'), nav('Архив', screen, 'archived')])
-                    if actor.role in STAFF:
-                        rows.append([nav('Создать сбор', 'form', 'collection')])
-                    self.pages(rows, screen, status, page, len(entries))
+                    raise SectionUnavailable
                 else:
                     raise InvalidAction
             await state.set_state(BrowseStates.active)
             await state.set_data(dict(screen=screen, value=str(value), page=page, query=query))
-            await respond(event, text, markup(rows))
+            if screen == 'profile':
+                from aiogram.types import InlineKeyboardMarkup
+                await respond(event, text, InlineKeyboardMarkup(inline_keyboard=rows))
+            else:
+                parent = {'users': 'access', 'invitations': 'access', 'access': 'settings',
+                          'excel': 'settings', 'notification_settings': 'settings', 'notify': 'settings',
+                          'journal': 'settings', 'audit': 'settings', 'workdays': 'notification_settings',
+                          'events': 'calendar', 'summary': 'birthdays', 'day': 'calendar',
+                          'upcoming': 'birthdays', 'wishlists': 'employees', 'event': 'events'}.get(screen)
+                if not any(b.text == 'Назад' for row in rows for b in row):
+                    rows.append([nav('Назад', parent) if parent else button('Назад', 'menu:home')])
+                await respond(event, text, markup(rows, home=False))
+        except SectionUnavailable:
+            await state.clear()
+            await respond(event, 'Этот раздел больше недоступен')
         except AccessDenied:
             from app.handlers.common import DENIED
             await state.clear()
@@ -200,12 +261,19 @@ class Browser:
         previous = (start - timedelta(days=1)).replace(day=1)
         following = (end + timedelta(days=1)).replace(day=1)
         key = f'{start:%Y%m%d}_{kind}'
-        rows = [[nav('Предыдущий месяц', screen, f'{previous:%Y%m%d}_{kind}'), nav('Следующий месяц', screen, f'{following:%Y%m%d}_{kind}')],
-                [nav('Текущий месяц', screen), nav('Выбрать дату', 'form', 'calendar_day')],
-                [nav('Все', screen, f'{start:%Y%m%d}_all'), nav('ДР', screen, f'{start:%Y%m%d}_birthdays'),
-                 nav('События', screen, f'{start:%Y%m%d}_events')]]
-        rows.append([nav('Сегодня', 'day', f'{today:%Y%m%d}_{kind}'),
-                     nav('Ближайшие ДР', 'upcoming', f'{today:%Y%m%d}_birthdays'),
-                     nav('Выбрать месяц', 'form', 'month_view')])
+        rows = []
+        for entry in entries:
+            if entry.employee_id:
+                rows.append([button(entry.title, f'emp:card:{entry.employee_id}')])
+            elif entry.event_id:
+                rows.append([nav(entry.title, 'event', entry.event_id)])
+        rows += [[nav('Предыдущий месяц', screen, f'{previous:%Y%m%d}_{kind}'),
+                  nav('Следующий месяц', screen, f'{following:%Y%m%d}_{kind}')],
+                 [nav('Текущий месяц', screen), nav('Ближайшие', 'upcoming', f'{today:%Y%m%d}_{kind}')]]
+        if screen == 'birthdays':
+            rows.append([nav('Сводка', 'summary')])
+        else:
+            rows += [[nav('Выбрать месяц', 'form', 'month_view'), nav('Выбрать дату', 'form', 'calendar_day')],
+                     [nav('События', 'events'), nav('Создать событие', 'form', 'event')]]
         self.pages(rows, screen, key, page, min(5, total - page * 5), size=5)
         return text, rows

@@ -7,7 +7,8 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.dialogs.core import ActiveDialog, DialogCallback, DialogController, DialogNavigation, respond
 from app.dialogs.employees import EmployeeEditForm, EmployeeForm, EmployeeLinkForm
 from app.dialogs.access import InvitationForm, AccountForm
-from app.dialogs.wishlists import WishlistForm, WishlistEditForm
+from app.dialogs.wishlists import SimpleWishForm, WishlistEditForm
+from app.dialogs.profiles import ProfileForm
 from app.dialogs.collections import CollectionForm, CollectionEditForm, MoneyForm, MemberForm, KnownMoneyForm
 from app.dialogs.confirmations import ConfirmationForm
 from app.dialogs.events import EventForm, EventEditForm
@@ -29,7 +30,8 @@ def build_dialog_router(sessions, bot_username):
     forms = {
         'employee_add': EmployeeForm(), 'employee_edit': EmployeeEditForm(), 'link': EmployeeLinkForm(),
         'invite': InvitationForm(bot_username), 'account': AccountForm(bot_username),
-        'wish_add': WishlistForm(), 'wish_edit': WishlistEditForm(),
+        'profile': ProfileForm(), 'profile_name': ProfileForm('name'), 'profile_date': ProfileForm('birthday'),
+        'wish_add': SimpleWishForm(), 'wish_edit': WishlistEditForm(),
         'collection': CollectionForm(), 'collection_edit': CollectionEditForm(),
         'money': MoneyForm(), 'known_money': KnownMoneyForm(), 'members': MemberForm(),
         'event': EventForm(), 'event_edit': EventEditForm(),
@@ -40,9 +42,29 @@ def build_dialog_router(sessions, bot_username):
                    'collection_close', 'collection_archive', 'collection_join', 'collection_optout',
                    'collection_remind', 'event_cancel'):
         forms[action] = ConfirmationForm(action)
+    class RetiredForm:
+        async def authorize(self, *args, **kwargs):
+            from app.services.access import SectionUnavailable
+            raise SectionUnavailable
+
+        async def initial(self, *args, **kwargs):
+            await self.authorize()
+
+    for name in ('collection', 'collection_edit', 'money', 'known_money', 'members', 'group',
+                 'collection_close', 'collection_archive', 'collection_join', 'collection_optout', 'collection_remind'):
+        forms[name] = RetiredForm()
     controller = DialogController(sessions, forms)
     browser = Browser(sessions)
     router = Router(name='dialogs')
+
+    @router.callback_query(F.data.startswith('collect:') | F.data.regexp(
+        r'^ux:(collection|collection_edit|money|known_money|members|remind|participants|history|collection_audit|export_report|reports|group):') | F.data.in_({
+        'ux:form:collection:0', 'ux:form:group:0', 'ux:export:collections:0'}))
+    async def retired(query: CallbackQuery):
+        async def action(access, actor_id, private):
+            from app.services.access import SectionUnavailable
+            raise SectionUnavailable
+        await execute(sessions, query, action)
 
     @router.callback_query(F.data == 'emp:add')
     async def add_employee(query: CallbackQuery, state):
@@ -117,6 +139,8 @@ def build_dialog_router(sessions, bot_username):
                   'collection_edit': 'collection_edit', 'money': 'money', 'known_money': 'known_money', 'members': 'members',
                   'event_edit': 'event_edit', 'event_cancel': 'event_cancel', 'group': 'group',
                   'revoke': 'invitation_revoke', 'remind': 'collection_remind'}
+        if data.screen in ('profile_name', 'profile_date'):
+            return await controller.begin(query, state, data.screen)
         if data.screen == 'form':
             if data.value not in forms:
                 return await respond(query, 'Действие недоступно.')
@@ -228,4 +252,4 @@ def build_dialog_router(sessions, bot_username):
             return await browser.show(message, state, current['screen'], current.get('value', ''), query=message.text.strip())
         await respond(message, 'Выберите действие кнопкой.', markup([]))
 
-    return router, DialogNavigation(controller)
+    return router, DialogNavigation(controller), controller

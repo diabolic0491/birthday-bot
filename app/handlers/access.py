@@ -41,13 +41,31 @@ def build_router(sessions, bot_username: str):
         return await menu_text(service.repo.session, user.role), main_menu(user.role)
 
     @router.message(CommandStart())
-    async def start(message: Message, command: CommandObject):
+    async def start(message: Message, command: CommandObject, state):
         async def action(service, actor_id, private):
-            if command.args:
-                await service.redeem(actor_id, command.args, private=private)
+            from app.services.access import InvalidInvitation
+            try:
+                user = await service.enter_start(actor_id, command.args, private=private)
+            except InvalidInvitation:
+                if command.args:
+                    raise
+                return 'Попроси руководителя прислать приглашение.', None
             await ReminderService(service.repo.session).started(actor_id, private=private)
+            if user.role == Role.EMPLOYEE and user.employee_id is None:
+                return None
             return await menu(service, actor_id, private)
         await execute(message, action, roles=False)
+        async with sessions.begin() as session:
+            from app.services.access import AccessService, AccessDenied, InvalidInvitation
+            from app.repositories.access import AccessRepository
+            try:
+                user = await AccessService(AccessRepository(session)).require(message.from_user.id,
+                    private=message.chat.type == 'private' and message.chat.id == message.from_user.id)
+                onboarding = user.role == Role.EMPLOYEE and user.employee_id is None
+            except AccessDenied:
+                onboarding = False
+        if onboarding:
+            await controller.begin(message, state, 'profile')
 
     @router.message(Command('menu'))
     async def show_menu(message: Message):
@@ -110,7 +128,7 @@ def build_router(sessions, bot_username: str):
         await execute(message, menu)
 
     root = Router(name='bot')
-    dialogs, navigation = build_dialog_router(sessions, bot_username)
+    dialogs, navigation, controller = build_dialog_router(sessions, bot_username)
     root.message.outer_middleware(navigation)
     root.callback_query.outer_middleware(navigation)
     root.include_router(dialogs)

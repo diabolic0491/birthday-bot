@@ -82,3 +82,16 @@ class WishlistEditForm(WishlistForm):
                                   InlineKeyboardMarkup(inline_keyboard=[[button('Открыть', f'wish:card:{item.id}')]])))
         await service.update(actor_id, item.id, self.values(draft), private=True)
         return 'Пожелание обновлено.', InlineKeyboardMarkup(inline_keyboard=[[button('Открыть', f'wish:card:{item.id}')]])
+
+
+class SimpleWishForm(WishlistForm):
+    immediate = True
+    fields = (Field('title', 'Пожелание', 'Что ты хочешь получить на день рождения? Напиши обычным сообщением (до 200 символов)'),)
+
+    async def save(self, session, actor_id, draft):
+        owner = draft['values']['employee_id']
+        identifier = await WishlistService(session).create(
+            actor_id, self.values(draft), private=True, employee_id=owner, request_key=draft['request_key'])
+        return 'Добавлено.', InlineKeyboardMarkup(inline_keyboard=[
+            [button('Изменить / добавить ссылку или цену', f'wish:edit:{identifier}')],
+            [button('Ещё пожелание', f'ux:wish_add:{owner}:0'), button('Готово', f'wish:list:{owner}:0')]])

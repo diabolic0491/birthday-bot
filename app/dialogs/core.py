@@ -12,7 +12,7 @@ from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.types import BufferedInputFile, LinkPreviewOptions, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.handlers.common import DENIED
-from app.services.access import AccessDenied, InvalidAction
+from app.services.access import AccessDenied, SectionUnavailable, InvalidAction
 
 
 class DialogConflict(Exception):
@@ -68,7 +68,9 @@ async def respond(event, text, markup=None):
             try:
                 await event.message.edit_text(text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
                 return
-            except TelegramBadRequest:
+            except TelegramBadRequest as error:
+                if 'message is not modified' in error.message:
+                    return
                 await event.message.answer(text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
     else:
         await event.answer(text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
@@ -186,6 +188,9 @@ class DialogController:
                 draft['step'] = len(self.fields(self.forms[name], draft))
             await state.set_data(draft)
             await self.render(event, state)
+        except SectionUnavailable:
+            await state.clear()
+            await respond(event, 'Этот раздел больше недоступен')
         except AccessDenied:
             await state.clear()
             await respond(event, DENIED)
@@ -240,7 +245,6 @@ class DialogController:
                                         self.callback(draft, 'skip'))])
             rows.append([button('Назад', self.callback(draft, 'back')),
                          button('Отмена', self.callback(draft, 'cancel'))])
-            rows.append([button('Главное меню', self.callback(draft, 'askleave'))])
         await respond(event, (notice + '\n\n' if notice else '') + text,
                       InlineKeyboardMarkup(inline_keyboard=rows))
 
@@ -253,11 +257,11 @@ class DialogController:
             await state.clear()
             return await self.home(event, notice='Черновик завершён или истёк. После перезапуска начните заново.')
         form = self.forms[draft['form']]
-        fields = self.fields(form, draft)
         try:
             async with self.sessions.begin() as session:
                 session.info['bot'] = event.bot
                 await form.authorize(session, event.from_user.id, private, draft)
+                fields = self.fields(form, draft)
                 if callback and (callback.run != draft['run'] or callback.revision != draft['revision']):
                     return await respond(event, 'Эта кнопка устарела. Используйте последний вопрос бота.')
                 action = callback.action if callback else 'input'
@@ -334,6 +338,10 @@ class DialogController:
                         draft['step'] = (len(self.fields(form, draft)) if draft['editing'] else draft['step'] + 1)
                         draft.update(editing=False, choice_page=0, query='')
                         draft.pop('selected', None)
+                        if getattr(form, 'immediate', False) and draft['step'] == len(fields):
+                            draft['request_key'] = f'{event.bot.id}:{event.from_user.id}:{event.message_id}'
+                            result = await form.save(session, event.from_user.id, draft)
+                            action = 'save'
                 elif action != 'resume':
                     raise InvalidAction
             if action == 'save':
@@ -343,6 +351,9 @@ class DialogController:
             draft['expires'] = time.time() + 1800
             await state.set_data(draft)
             await self.render(event, state)
+        except SectionUnavailable:
+            await state.clear()
+            await respond(event, 'Этот раздел больше недоступен')
         except AccessDenied:
             await state.clear()
             await respond(event, DENIED)

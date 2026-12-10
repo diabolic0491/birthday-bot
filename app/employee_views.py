@@ -21,20 +21,16 @@ def employee_card(employee, telegram_id, today: date, leap_policy='feb28'):
                               + ('28 февраля' if leap_policy == 'feb28' else '1 марта'))
     else:
         birthday_text = format_date(date(employee.birth_year, employee.birth_month, employee.birth_day))
-    return (
-        f'Сотрудник №{employee.id}: {full_name}\n'
-        f'Статус: {"активен" if employee.is_active else "архив"}\n'
-        f'День рождения: {birthday_text}\n'
-        f'Отдел: {employee.department or "—"}\n'
-        f'Должность: {employee.position or "—"}\n'
-        f'Telegram ID: {telegram_id or "—"}\n'
-        f'Дата приёма: {format_date(employee.hired_on) if employee.hired_on else "—"}\n'
-        f'Комментарий: {employee.comment or "—"}'
-    )
+    upcoming = next_birthday(employee.birth_day, employee.birth_month, today, leap_policy)
+    remaining = (upcoming - today).days
+    timing = 'Сегодня' if remaining == 0 else f'Через {remaining} дн.'
+    return f'{full_name}\n{birthday_text}\n{timing}' + ('\nВ архиве' if not employee.is_active else '')
+
 
 
 def card_keyboard(employee, role):
-    rows = [[button('Редактировать', f'emp:edit:{employee.id}')]]
+    rows = [[button('Пожелания', f'wish:list:{employee.id}:0')],
+            [button('Изменить', f'emp:edit:{employee.id}'), button('Дополнительно', f'ux:employee_more:{employee.id}:0')]]
     action, label = ('archive', 'В архив') if employee.is_active else ('restore', 'Восстановить')
     rows.append([button(label, f'emp:{action}:{employee.id}')])
     if role == Role.ADMIN:

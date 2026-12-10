@@ -123,81 +123,9 @@ class WorkdayForm(SettingsForm):
 
 
 class GroupForm(PersonalForm):
-    review_existing = True
-    title = 'Разрешённая группа'
-    fields = (
-        Field('chat_id', 'Группа', 'Перешлите сообщение из группы или введите её отрицательный ID. Сначала добавьте бота в группу. Если Telegram скрывает источник, попросите ID у администратора группы.'),
-        *PersonalForm.fields,
-    )
-
-    def fields_for(self, draft):
-        return PersonalForm.fields if draft['target'] is not None else self.fields
-
-    def input_value(self, event, field):
-        if field.key == 'chat_id':
-            if event.chat_shared:
-                return str(event.chat_shared.chat_id)
-            chat = getattr(event.forward_origin, 'chat', None)
-            if chat:
-                return str(chat.id)
-        return event.text
-
     async def authorize(self, session, actor_id, private, draft=None):
-        await ReminderService(session).authorize(actor_id, private, admin=True)
+        from app.services.access import SectionUnavailable
+        raise SectionUnavailable
 
     async def initial(self, session, actor_id, private, target):
         await self.authorize(session, actor_id, private)
-        if target:
-            row = await ReminderService(session).repo.recipient(target)
-            if row:
-                values = dict(chat_id=str(target), enabled='on' if row.enabled else 'off',
-                              days=list(map(str, row.days)), extra='on' if row.extra_workday else 'off')
-                return values, values.copy()
-            raise InvalidAction
-        return {'days': ['7', '3', '1', '0'], 'extra': 'on', 'enabled': 'on'}, None
-
-    async def validate(self, session, draft, field, value):
-        values = {**draft['values'], field.key: value}
-        if field.key == 'chat_id':
-            identifier = int(value)
-            if not -(2**63) <= identifier < 0:
-                raise InvalidAction
-            from aiogram.exceptions import TelegramAPIError
-            try:
-                chat = await session.info['bot'].get_chat(identifier)
-            except TelegramAPIError:
-                raise InvalidAction from None
-            if chat.type not in ('group', 'supergroup'):
-                raise InvalidAction
-            values['chat_title'] = getattr(chat, 'title', None) or value
-        return values
-
-    async def preview(self, session, draft):
-        return (f'Группа — {draft["values"].get("chat_title") or draft["values"]["chat_id"]}\nРазрешить указанной группе уведомления? Проверьте, что это нужная группа.\n'
-                + await super().preview(session, draft))
-
-    async def save(self, session, actor_id, draft):
-        from aiogram.exceptions import TelegramAPIError
-        values = draft['values']
-        chat_id = int(values['chat_id'])
-        if values['enabled'] == 'on':
-            bot = session.info['bot']
-            try:
-                me = await bot.get_me()
-                chat = await bot.get_chat(chat_id)
-                member = await bot.get_chat_member(chat_id, me.id)
-            except TelegramAPIError:
-                raise InvalidAction from None
-            if (chat.type not in ('group', 'supergroup') or member.status not in ('administrator', 'member', 'creator')
-                    or member.status == 'member' and (not chat.permissions or not chat.permissions.can_send_messages)):
-                raise InvalidAction
-        if draft['target'] is not None:
-            service = ReminderService(session)
-            await service.access_repo.lock_changes()
-            current, _ = await self.initial(session, actor_id, True, draft['target'])
-            if current != draft['snapshot']:
-                raise DialogConflict(('Разрешение группы изменилось. Проверьте актуальные настройки.',
-                                      InlineKeyboardMarkup(inline_keyboard=[[button('Открыть', f'ux:group:{draft["target"]}:0')]])))
-        await ReminderService(session).group(actor_id, chat_id, values['enabled'] == 'on',
-                                              list(map(int, values['days'])), values['extra'] == 'on', private=True)
-        return 'Разрешение группы сохранено.', InlineKeyboardMarkup(inline_keyboard=[[button('Получатели', 'ux:recipients::0')]])

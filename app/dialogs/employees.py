@@ -13,14 +13,8 @@ from app.services.reminders import ReminderService
 class EmployeeForm:
     title = 'Добавление сотрудника'
     fields = (
-        Field('last_name', 'Фамилия', 'Введите фамилию. Например, Примеров.'),
-        Field('first_name', 'Имя', 'Введите имя. Например, Тест.'),
-        Field('patronymic', 'Отчество', 'Введите отчество или пропустите.', optional=True),
-        Field('birthday', 'День рождения', 'Введите день рождения ДД.ММ или ДД.ММ.ГГГГ. Например, 29.02.'),
-        Field('department', 'Отдел', 'Введите название отдела или пропустите.', optional=True),
-        Field('position', 'Должность', 'Введите должность или пропустите.', optional=True),
-        Field('hired_on', 'Дата приёма', 'Введите дату приёма ДД.ММ.ГГГГ или пропустите.', optional=True),
-        Field('comment', 'Комментарий', 'Введите комментарий или пропустите.', optional=True),
+        Field('name', 'Имя и фамилия', 'Напиши имя и фамилию сотрудника. Для составного имени: имя / фамилия.'),
+        Field('birthday', 'День рождения', 'Когда день рождения? Например, 15.06. Год необязателен'),
     )
 
     async def authorize(self, session, actor_id, private, draft=None):
@@ -32,7 +26,10 @@ class EmployeeForm:
 
     async def validate(self, session, draft, field, value):
         values = dict(draft['values'])
-        if field.key in ('birthday', 'hired_on'):
+        if field.key == 'name':
+            from app.services.profiles import parse_name
+            values.update(parse_name(value))
+        elif field.key in ('birthday', 'hired_on'):
             key = 'др' if field.key == 'birthday' else 'дата_приёма'
             parsed = parse_employee_data(f'{key}={value or ""}')
             expected = {'birth_day', 'birth_month', 'birth_year'} if field.key == 'birthday' else {'hired_on'}
@@ -77,6 +74,17 @@ class EmployeeForm:
 class EmployeeEditForm(EmployeeForm):
     review_first = True
     title = 'Редактирование сотрудника'
+    fields = (
+        Field('last_name', 'Фамилия', 'Введите фамилию. Например, Примеров.'),
+        Field('first_name', 'Имя', 'Введите имя. Например, Тест.'),
+        Field('patronymic', 'Отчество', 'Введите отчество или пропустите.', optional=True),
+        Field('birthday', 'День рождения', 'Введите день рождения ДД.ММ или ДД.ММ.ГГГГ. Например, 29.02.'),
+        Field('department', 'Отдел', 'Введите название отдела или пропустите.', optional=True),
+        Field('position', 'Должность', 'Введите должность или пропустите.', optional=True),
+        Field('hired_on', 'Дата приёма', 'Введите дату приёма ДД.ММ.ГГГГ или пропустите.', optional=True),
+        Field('comment', 'Комментарий', 'Введите комментарий или пропустите.', optional=True),
+    )
+
 
     async def authorize(self, session, actor_id, private, draft=None):
         await super().authorize(session, actor_id, private, draft)

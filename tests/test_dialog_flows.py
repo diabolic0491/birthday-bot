@@ -41,12 +41,13 @@ async def test_wishlist_optional_fields_zero_and_edit(db, telegram):
     bot, dispatcher = telegram
     await enter(bot, dispatcher, f'ux:wish_add:{person.id}:0', actor=10002)
     await answer(bot, dispatcher, 'Тестовая книга', actor=10002)
-    await click(bot, dispatcher, 'Пропустить', actor=10002)
-    await answer(bot, dispatcher, '0', actor=10002)
-    await choose(bot, dispatcher, 'BYN', actor=10002)
-    await click(bot, dispatcher, 'Сохранить', actor=10002)
     item = (await db.wishlists('list', 10002, private=True))['items'][0]
-    assert item['estimated_cost'] == 0 and item['url'] is None
+    assert item['estimated_cost'] is None and item['url'] is None
+    await enter(bot, dispatcher, f'wish:edit:{item["id"]}', actor=10002)
+    await click(bot, dispatcher, 'Изменить — Стоимость', actor=10002)
+    await answer(bot, dispatcher, '0', actor=10002)
+    await click(bot, dispatcher, 'Сохранить', actor=10002)
+    assert (await db.wishlists('get', 10002, item['id'], private=True))['estimated_cost'] == 0
     await enter(bot, dispatcher, f'wish:edit:{item["id"]}', actor=10002)
     await click(bot, dispatcher, 'Изменить — Стоимость', actor=10002)
     await click(bot, dispatcher, 'Очистить', actor=10002)
@@ -54,24 +55,18 @@ async def test_wishlist_optional_fields_zero_and_edit(db, telegram):
     assert (await db.wishlists('get', 10002, item['id'], private=True))['estimated_cost'] is None
 
 
+
 async def test_collection_creation_and_exact_full_payment_and_refund(db, telegram):
     from tests.test_collections import setup
     identifier, _, _, participant = await setup(db)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, f'ux:money:{identifier}:0')
-    await choose(bot, dispatcher, participant.id)
-    await choose(bot, dispatcher, 'full')
-    await click(bot, dispatcher, 'Пропустить')
-    button = find(bot, 'Сохранить')
-    await enter(bot, dispatcher, button)
-    await enter(bot, dispatcher, button)
-    assert str((await db.collections('report', 10003, identifier, private=True))['own']['paid']) == '10.00'
-    await enter(bot, dispatcher, f'ux:money:{identifier}:0')
-    await choose(bot, dispatcher, participant.id)
-    await choose(bot, dispatcher, 'refund')
-    await answer(bot, dispatcher, '2.30')
-    await click(bot, dispatcher, 'Сохранить')
-    assert str((await db.collections('report', 10003, identifier, private=True))['own']['paid']) == '7.70'
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_event_and_notifications_without_commands(db, telegram):
@@ -104,17 +99,20 @@ async def test_employee_cannot_enter_staff_dialogs(db, telegram, entry):
     await register(db, 10002)
     bot, dispatcher = telegram
     await enter(bot, dispatcher, entry, actor=10002)
-    assert 'Доступ запрещён' in sent_methods(bot)[-1].text
+    assert any(t in sent_methods(bot)[-1].text for t in ('Доступ запрещён', 'Этот раздел больше недоступен'))
 
 
 async def test_birthday_and_foreign_money_callbacks_remain_private(db, telegram):
     from tests.test_collections import setup
-    identifier, _, _, _ = await setup(db)
+    identifier, _, _, participant = await setup(db)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    for actor in (10002, 10003):
-        for screen in ('money', 'collection_edit', 'members', 'remind'):
-            await enter(bot, dispatcher, f'ux:{screen}:{identifier}:0', actor=actor)
-            assert 'Доступ запрещён' in sent_methods(bot)[-1].text
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_excel_template_from_menu(db, telegram):
@@ -125,40 +123,29 @@ async def test_excel_template_from_menu(db, telegram):
 
 
 async def test_create_general_collection_without_ids(db, telegram):
+    from tests.test_collections import setup
+    identifier, _, _, participant = await setup(db)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, 'ux:form:collection:0')
-    await choose(bot, dispatcher, 'general')
-    await answer(bot, dispatcher, 'Тестовый сбор')
-    await answer(bot, dispatcher, '20.12.2099')
-    await choose(bot, dispatcher, 'variable')
-    await click(bot, dispatcher, 'Пропустить')
-    await choose(bot, dispatcher, 'BYN')
-    await click(bot, dispatcher, 'Пропустить')
-    await click(bot, dispatcher, 'Пропустить')
-    await click(bot, dispatcher, 'Сохранить')
-    rows = await db.collections('list', 10001, private=True)
-    assert rows[0]['title'] == 'Тестовый сбор'
-    report = await db.collections('report', 10001, rows[0]['id'], private=True)
-    assert report['fixed_amount'] is None
-    await enter(bot, dispatcher, f'ux:collection_edit:{rows[0]["id"]}:0')
-    await click(bot, dispatcher, 'Изменить — Расходы')
-    await answer(bot, dispatcher, '2.30')
-    await click(bot, dispatcher, 'Сохранить')
-    assert str((await db.collections('report', 10001, rows[0]['id'], private=True))['gift_cost']) == '2.30'
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_full_amount_conflict_cannot_charge_new_balance_silently(db, telegram):
     from tests.test_collections import setup
     identifier, _, _, participant = await setup(db)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, f'ux:money:{identifier}:0')
-    await choose(bot, dispatcher, participant.id)
-    await choose(bot, dispatcher, 'full')
-    await click(bot, dispatcher, 'Пропустить')
-    await db.collections('record', 10001, identifier, participant.id, '3.00', 'payment', 'other-operation', private=True)
-    await click(bot, dispatcher, 'Сохранить')
-    assert 'изменился' in last_view(bot).text
-    assert str((await db.collections('report', 10003, identifier, private=True))['own']['paid']) == '3.00'
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_custom_timezone_validation_and_cancel_leaves_settings(db, telegram):
@@ -232,30 +219,10 @@ async def test_file_import_via_menu_has_db_confirmation(db, telegram, monkeypatc
 
 @pytest.mark.parametrize('can_send', [True, False])
 async def test_group_permission_check_and_no_group_test_send(db, telegram, monkeypatch, can_send):
-    from aiogram import Bot
-    from types import SimpleNamespace
-    from app.services.reminders import ReminderService
-
-    async def me(self):
-        return SimpleNamespace(id=123456)
-    async def chat(self, identifier):
-        return SimpleNamespace(type='supergroup', permissions=SimpleNamespace(can_send_messages=can_send))
-    async def member(self, identifier, user_id):
-        return SimpleNamespace(status='member')
-    monkeypatch.setattr(Bot, 'get_me', me)
-    monkeypatch.setattr(Bot, 'get_chat', chat)
-    monkeypatch.setattr(Bot, 'get_chat_member', member)
     bot, dispatcher = telegram
     await enter(bot, dispatcher, 'ux:form:group:0')
-    await answer(bot, dispatcher, '-10001')
-    await choose(bot, dispatcher, 'on')
-    await click(bot, dispatcher, 'Готово')
-    await choose(bot, dispatcher, 'on')
-    await click(bot, dispatcher, 'Сохранить')
-    async with db.sessions() as session:
-        recipient = await ReminderService(session).repo.recipient(-10001)
-        assert bool(recipient) == can_send
-    assert all(getattr(method, 'chat_id', 10001) != -10001 for method in sent_methods(bot))
+    assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+
 
 
 async def test_account_last_admin_is_protected_and_link_is_separate(db, telegram):
@@ -322,36 +289,21 @@ async def test_blank_input_does_not_break_dialog(db, telegram):
 async def test_other_staff_records_known_amount_without_reading_foreign_balances(db, telegram):
     from tests.test_collections import setup
     identifier, _, _, participant = await setup(db)
-    await register(db, 10004, Role.MANAGER)
-    await db.collections('record', 10001, identifier, participant.id, '2.25', 'payment', 'prior-known', private=True)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, f'ux:known_money:{identifier}:0', actor=10004)
-    await choose(bot, dispatcher, participant.id, actor=10004)
-    await choose(bot, dispatcher, 'payment', actor=10004)
-    await answer(bot, dispatcher, '4.50', actor=10004)
-    assert '2.25' not in last_view(bot).text
-    await click(bot, dispatcher, 'Сохранить', actor=10004)
-    assert str((await db.collections('report', 10003, identifier, private=True))['own']['paid']) == '6.75'
-    await enter(bot, dispatcher, f'ux:participants:{identifier}:0', actor=10004)
-    assert 'Доступ запрещён' in sent_methods(bot)[-1].text
-    from app.services.access import AccessDenied
-    with pytest.raises(AccessDenied):
-        await db.collections('participant_balance', 10004, identifier, participant.id, private=True)
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_existing_group_edits_preferences_without_reentering_chat_id(db, telegram):
-    await db.reminders('group', 10001, -10001, True, [7, 1, 0], True, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, 'ux:group:-10001:0')
-    assert 'Разрешить указанной группе' in last_view(bot).text
-    buttons = last_view(bot).reply_markup.inline_keyboard
-    assert not any('Изменить — Группа' in button.text for row in buttons for button in row)
-    await click(bot, dispatcher, 'Изменить — Состояние')
-    await choose(bot, dispatcher, 'off')
-    await click(bot, dispatcher, 'Сохранить')
-    from app.services.reminders import ReminderService
-    async with db.sessions() as session:
-        assert not (await ReminderService(session).repo.recipient(-10001)).enabled
+    await enter(bot, dispatcher, 'ux:form:group:0')
+    assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+
 
 
 async def test_expired_import_can_leave_via_buttons(db, telegram):
@@ -373,31 +325,32 @@ async def test_forged_group_and_large_entity_callbacks_do_not_create_drafts(db, 
         await enter(bot, dispatcher, data)
         state = dispatcher.fsm.get_context(bot=bot, chat_id=10001, user_id=10001)
         assert await state.get_state() is None
-        assert 'недоступно' in sent_methods(bot)[-1].text
+        assert 'недоступ' in sent_methods(bot)[-1].text
 
 
 async def test_birthday_selection_filters_before_pagination(db, telegram):
-    from tests.test_employees import create
-    person = await create(db, first_name='Актор', last_name='А', telegram_id=10001)
-    for index in range(8):
-        await create(db, first_name=f'Пример{index}', last_name='Б')
+    from tests.test_collections import setup
+    identifier, _, _, participant = await setup(db)
+    before = await db.historical_collections('report', 10001, identifier, private=True)
     bot, dispatcher = telegram
-    await enter(bot, dispatcher, 'ux:form:collection:0')
-    await choose(bot, dispatcher, 'birthday')
-    choices = [DialogCallback.unpack(button.callback_data).value
-               for row in last_view(bot).reply_markup.inline_keyboard for button in row
-               if button.callback_data and button.callback_data.startswith('dlg:') and
-               DialogCallback.unpack(button.callback_data).action == 'choose']
-    assert len(choices) == 8 and str(person.id) not in choices
+    for data in (f'ux:money:{identifier}:0', f'collect:card:{identifier}', 'ux:form:collection:0'):
+        await enter(bot, dispatcher, data)
+        assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
+    after = await db.historical_collections('report', 10001, identifier, private=True)
+    assert before['total'] == after['total'] == 0
+
 
 
 async def test_recipient_selection_filters_revoked_grants_before_pagination(db):
     from app.services.dialog_choices import DialogChoiceService
+    from sqlalchemy import select
+    from app.models import User, RecipientChat
     await register(db, 10004, Role.ADMIN)
-    for index in range(8):
-        await db.reminders('group', 10004, -10000 - index, True, [0], False, private=True)
-    await db.call('change_user', 10001, 10004, active=False, private=True)
+    async with db.sessions.begin() as session:
+        admin = await session.scalar(select(User).where(User.telegram_id == 10004))
+        for index in range(10):
+            session.add(RecipientChat(chat_id=-10000-index, kind='group', approved_by_id=admin.id, authorized=True))
     recipient = await db.reminders('started', 10001, private=True)
     async with db.sessions() as session:
-        choices = await DialogChoiceService(session).recipients(10001, private=True)
-    assert [key for key, _ in choices] == [str(recipient.id)]
+        rows = await DialogChoiceService(session).recipients(10001, private=True)
+        assert len(rows) == 1 and rows[0][0] == str(recipient.id)

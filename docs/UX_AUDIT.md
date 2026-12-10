@@ -1,4 +1,25 @@
-# Аудит интерфейса перед FSM
+# Аудит UX v2
+
+Текущая политика — UX_V2_SPEC.md. Ниже зафиксированы пути, закрытые на уровне
+сервисов и фоновых задач, а не только меню. Матрица до FSM сохранена как история.
+
+| Путь | UX v2 и проверка |
+|---|---|
+| /start, /menu, menu:home | Повторный вход через enter_start; employee без карточки → onboarding, home без чужих дат |
+| ux:profile и формы имени/даты | ProfileService: только собственная проекция/белый список, приватный чат, текущий доступ, версия |
+| wish:own/list/card, команды wish* | WishlistService: employee только свой employee_id, directory только staff; запись через тот же сервис |
+| ux:wish_add | Один текст, immediate save, уникальный ключ bot/user/message в PostgreSQL |
+| emp:*, /employee*, выборы сотрудников | EmployeeService: staff; административные операции и последний admin защищены |
+| calendar:menu, ux:calendar/birthdays/summary/day/upcoming, /calendar/upcoming/summary | CalendarService/ReminderService: только staff |
+| collect:*, /collection*, финансовые формы, Excel collections/report | Центральный SectionUnavailable для всех ролей, без данных и изменений суммы |
+| notify:menu, /notifications, FSM personal | Staff + ранее выданное действующее назначение; employee не включает подписку |
+| Старые группы, /notify_group, ux:group, group form | Выведены из эксплуатации; сообщений и запросов проверки группы нет |
+| Настройки/доступ/получатели/экспорт/журнал | Admin; manager видит только своё и разрешённый импорт |
+| Birthday/event/monthly planner и worker | SQL-предикат актуального личного staff-назначения, подавление старой очереди, recheck перед API |
+| Восстановление/старт/повторный claim | Недопустимые задания skipped, sent сохранены; fenced in-flight остаётся uncertain |
+
+## Историческая инвентаризация до FSM и UX v2
+
 
 Проверено по коду develop c4ea0ea. Инвентаризация включает app/keyboards.py,
 employee_views.py и все routers в app/handlers. Командный интерфейс сохранён

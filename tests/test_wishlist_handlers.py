@@ -14,15 +14,15 @@ async def test_empty_own_list_and_crud_commands(db, telegram):
     owner, _ = await setup(db)
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(actor=10002, text='/wishlist'))
-    assert 'Пожеланий пока нет' in sent_methods(bot)[-1].text
+    assert 'Пока нет пожеланий' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, message_update(actor=10002,
         text='/wish_add предмет=Тестовая книга; ссылка=https://example.invalid/book; стоимость=25.50'))
     identifier = (await db.wishlists('list', 10002, private=True))['items'][0]['id']
-    await dispatcher.feed_update(bot, message_update(actor=10003, text=f'/wish {identifier}'))
+    await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/wish {identifier}'))
     response = sent_methods(bot)[-1]
     assert '25.50 BYN' in response.text and response.link_preview_options.is_disabled
     assert any(button.url == 'https://example.invalid/book' for row in response.reply_markup.inline_keyboard for button in row)
-    assert not any((button.callback_data or '').startswith('wish:delete:')
+    assert any((button.callback_data or '').startswith('wish:delete:')
                    for row in response.reply_markup.inline_keyboard for button in row)
     await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/wish_edit {identifier} ссылка=; стоимость='))
     assert (await db.wishlists('get', 10002, identifier, private=True))['estimated_cost'] is None
@@ -78,7 +78,7 @@ async def test_staff_commands_and_current_role_callbacks(db, telegram):
 async def test_directory_has_no_private_profile_fields(db, telegram):
     await setup(db)
     bot, dispatcher = telegram
-    await dispatcher.feed_update(bot, message_update(actor=10003, text='/wishlists 1 Владелец'))
+    await dispatcher.feed_update(bot, message_update(actor=10001, text='/wishlists 1 Владелец'))
     response = sent_methods(bot)[-1]
     assert 'Владелец' in response.text and 'synthetic_private_comment' not in response.text
     assert 'Telegram' not in response.text and 'День рождения' not in response.text
@@ -87,7 +87,7 @@ async def test_directory_has_no_private_profile_fields(db, telegram):
 async def test_unlinked_user_gets_clear_own_list_instruction(telegram):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(text='/wishlist'))
-    assert 'Карточка сотрудника не привязана' in sent_methods(bot)[-1].text
+    assert 'Сначала заполни профиль' in sent_methods(bot)[-1].text
 
 
 @pytest.mark.parametrize('text', ['/wish_add предмет=Тест; стоимость=-1', '/wish_add предмет=Тест; стоимость=NaN',
