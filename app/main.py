@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from aiogram import Bot, Dispatcher
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from sqlalchemy import text
 from app.config import Settings
 from app.db import create_database
@@ -19,7 +20,7 @@ async def main():
             if revision != '0007_excel':
                 raise RuntimeError('Apply Alembic migrations before startup')
             await AccessRepository(session).bootstrap(settings.admin_telegram_ids)
-        dispatcher = Dispatcher()
+        dispatcher = Dispatcher(storage=MemoryStorage(), events_isolation=SimpleEventIsolation())
         async with Bot(settings.bot_token.get_secret_value()) as bot:
             dispatcher.include_router(build_router(sessions, (await bot.get_me()).username))
             scheduler = NotificationScheduler(sessions, bot)
