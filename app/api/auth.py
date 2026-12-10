@@ -26,7 +26,9 @@ def verify_init_data(raw, token, now):
             raise ValueError
         pairs = parse_qsl(raw, strict_parsing=True, keep_blank_values=True, encoding='utf-8', errors='strict', max_num_fields=32)
         data = dict(pairs)
-        if len(data) != len(pairs) or not {'hash', 'auth_date', 'user'} <= data.keys():
+        if (len(data) != len(pairs) or not {'hash', 'auth_date', 'user'} <= data.keys()
+                or any(not re.fullmatch(r'[a-z_][a-z0-9_]{0,63}', key) for key in data)
+                or any('\n' in value or '\r' in value for value in data.values())):
             raise ValueError
         supplied = data.pop('hash')
         if not re.fullmatch('[a-fA-F0-9]{64}', supplied):
@@ -45,7 +47,7 @@ def verify_init_data(raw, token, now):
             raise ValueError
         if data.get('chat_type') not in (None, '', 'private', 'sender') or 'chat' in data:
             raise ValueError
-        return identifier, digest(raw)
+        return identifier, digest(check + '\n' + expected)
     except (ValueError, KeyError, TypeError, UnicodeError, OverflowError):
         raise ApiError(401, 'invalid_launch', 'Открой приложение заново из личного чата бота.') from None
 
@@ -94,11 +96,12 @@ async def exchange(session, raw, settings):
     return {'access_token': token, 'expires_at': expiry.isoformat(), 'token_type': 'bearer'}
 
 
-async def authenticate(session, authorization):
+async def authenticate(session, authorization, *, lock=True):
     if not authorization or not re.fullmatch(r'Bearer [A-Za-z0-9_-]{43}', authorization):
         raise ApiError(401, 'session_expired', 'Открой приложение заново.')
     repo = AccessRepository(session)
-    await repo.lock_changes()  # Same order as access changes, before session/actor reads.
+    if lock:
+        await repo.lock_changes()  # Same order as access changes, before session/actor reads.
     row = await session.get(ApiSession, digest(authorization[7:]), populate_existing=True)
     now = await repo.now()
     if row is None or row.revoked_at is not None or row.expires_at <= now:

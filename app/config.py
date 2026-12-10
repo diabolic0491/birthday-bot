@@ -3,7 +3,7 @@ from pydantic import SecretStr, Field
 from sqlalchemy import URL
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file='.env', extra='ignore')
+    model_config = SettingsConfigDict(env_file='.env', extra='ignore', hide_input_in_errors=True)
     bot_token: SecretStr
     admin_telegram_ids: list[int] = Field(default_factory=list)
     postgres_user: str = 'birthday'
@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     miniapp_url: str = ''
     miniapp_session_minutes: int = Field(default=30, ge=1, le=30)
     miniapp_display_name: str = 'Промасинжиниринг'
-    miniapp_bot_username: str = ''
+    miniapp_bot_username: str = Field(default='', pattern=r'^(?:[A-Za-z0-9_]{5,32})?$')
     timezone: str = 'Europe/Minsk'
 
     @property

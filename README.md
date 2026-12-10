@@ -167,3 +167,5 @@ Telegram подменён. Без BACKUP_TEST_CONTAINER этот сценари�
 Чат остаётся основным работающим интерфейсом до завершения и приёмки Mini App.
 
 M1: отдельный API запускается `uvicorn app.api.main:application --factory --host 127.0.0.1 --port 8001 --no-access-log` после Alembic upgrade head. Использовать отдельную тестовую конфигурацию БД и токен. API не запускает scheduler и не регистрирует неизвестных. MINIAPP_ENABLED по умолчанию false. Полная инструкция Compose/HTTPS будет добавлена в M5.
+
+M2 frontend: Node 22.22.1 и npm 10.9.4; `cd frontend`, `npm ci`, `npm run dev`. Dev proxy по умолчанию 127.0.0.1:8001, можно задать API_PROXY_TARGET. Без подписанного Telegram initData показывается только статическая страница входа. Для компонентов доступен только dev `/preview.html`; production его не содержит. Проверки: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`. E2E: TEST_DATABASE_URL отдельной БД и `npm run e2e` (порты 18792/18793). Снимки — artifacts/miniapp, состояние приёмки — docs/MINI_APP_ACCEPTANCE.md.

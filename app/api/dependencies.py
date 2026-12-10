@@ -23,8 +23,15 @@ class Context:
 
 
 async def context(request: Request):
-    async with request.app.state.sessions.begin() as session:
-        actor, login = await authenticate(session, request.headers.get('Authorization'))
-        if request.method != 'GET' or any(word in request.url.path for word in ('excel', 'employees', 'users')):
-            await rate_limit(request.app.state.sessions, 'actor:' + digest(str(actor.id)), 60)
+    sessions = request.app.state.sessions
+    authorization = request.headers.get('Authorization')
+    if request.method != 'GET' or any(word in request.url.path for word in ('excel', 'employees', 'users')):
+        # Release preflight connection before the independent durable rate transaction.
+        # Never reserve a second pool slot while holding the access advisory lock.
+        async with sessions() as preflight:
+            actor, _ = await authenticate(preflight, authorization, lock=False)
+            rate_key = 'actor:' + digest(str(actor.id))
+        await rate_limit(sessions, rate_key, 60)
+    async with sessions.begin() as session:
+        actor, login = await authenticate(session, authorization)
         yield Context(session, actor, login, request)

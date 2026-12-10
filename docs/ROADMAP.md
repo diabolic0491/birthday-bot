@@ -14,7 +14,7 @@
 - [ ] Telegram Mini App — согласовано направление Minimalist + комбинированная графика ([ТЗ](MINI_APP_SPEC.md))
   - [x] M0: инвентаризация сервисов, API mapping, wireframes и дизайн-токены
   - [x] M1: FastAPI, Telegram auth/session, профиль и пожелания API
-  - [ ] M2: React shell, employee onboarding, пожелания, профиль, темы
+  - [x] M2: React shell, employee onboarding, пожелания, профиль, темы
   - [ ] M3: staff главная, сотрудники, карточки, приглашения
   - [ ] M4: календарь, события, настройки, доступ, Excel, журнал, интеграция бота
   - [ ] M5: Docker/HTTPS test, CI, security, accessibility, визуальная и ручная приёмка
@@ -258,3 +258,7 @@ PR #9 объединён в develop (2737f6d). Владелец сообщил �
 
 ## Mini App M1
 Реализованы отдельный FastAPI factory, HMAC initData, 30-минутные opaque sessions, access epoch, ограниченный replay/rate limit и UUID идемпотентность. API профиля и пожеланий использует старые сервисы с отдельными DTO, версиями и проверкой владельца. Секреты не сохраняются в replay. Миграция 0009 additive, API не делает bootstrap/polling/scheduler. Проверки: 23 API/миграционных, полный прогон 532 passed с backup/restore на отдельной PostgreSQL. M2–M5 в работе, ручной Telegram не проверен.
+
+
+## Mini App M2
+Реализован employee vertical E01–E05: React/TS/Vite, темы и typed Telegram bridge, own профиль/предпросмотр и пожелания с optional URL/Decimal, версии и UUID Save. Доступ защищён настоящим API, тестовый bridge только в runner. 14 API tests, 5 Vitest, 4 Playwright прошли; typecheck/lint/build успешны, 10 снимков light/dark. Node 22.22.1, npm 10.9.4, TypeScript 5.9.3 выбраны по совместимости peer/engine без force. Ссылки/необязательная цена не обязательны, production bundle без mock login/data. M3–M5 и ручная приёмка не завершены.

@@ -391,3 +391,7 @@ lock по bot ID на время polling/scheduler. Ограничение от�
 
 ## Mini App M1
 FastAPI adapter в app/api с function-scoped transaction dependency: commit до отправки ответа. Обособленные DTO не отдают ORM, employee только собственная проекция. app/services/miniapp.py объединяет транспортно-независимые проекции старых сервисов. HMAC WebAppData, opaque hash-only sessions, epoch отзывов, bounded replay/rate buckets и UUID request records добавлены миграцией 0009. API не запускает уведомления; вызов ProfileService только пересчитывает намерения существующим planner.
+
+
+## Mini App M2
+Frontend разделён на app, lib, components, features/profile и features/wishes. TypeScript типы API генерируются openapi-typescript через scripts/api_schema.py без .env/подключения БД. Session только в памяти, localStorage только для theme; React Query не сохраняется offline. Формы удерживают исходную версию и данные при ошибке, требуют явного перечитывания. Dirty navigation использует native closing confirmation и React Router blocker. Playwright server создаёт случайную отдельную схему синтетической БД и проверяет настоящую HMAC авторизацию. Принцип профиля <=1 соединение проверен отдельным тестом; rate transaction выполняется до access lock без удержания второго pool slot.

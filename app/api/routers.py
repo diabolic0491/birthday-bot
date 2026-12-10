@@ -20,11 +20,14 @@ Identifier = Annotated[int, Query(ge=1, lt=2**31)]
 
 @router.post('/auth/telegram', response_model=SessionOutput)
 async def login(data: Launch, request: Request):
-    async with request.app.state.sessions.begin() as session:
-        now = await AccessRepository(session).now()
-        identifier, _ = verify_init_data(data.init_data, request.app.state.settings.bot_token.get_secret_value(), now)
-        await rate_limit(request.app.state.sessions, 'verified:' + digest(str(identifier)), 20)
+    sessions = request.app.state.sessions
+    async with sessions() as clock:
+        now = await AccessRepository(clock).now()
+    identifier, _ = verify_init_data(data.init_data, request.app.state.settings.bot_token.get_secret_value(), now)
+    await rate_limit(sessions, 'verified:' + digest(str(identifier)), 20)
+    async with sessions.begin() as session:
         return await exchange(session, data.init_data, request.app.state.settings)
+
 
 
 @router.post('/auth/logout')
@@ -96,6 +99,11 @@ async def create_wish(data: WishWrite, ctx: Ctx):
     async def action():
         return await ctx.service.wishes_write(owner, data.model_dump())
     return await ctx.once(data.model_dump(), action)
+
+
+@router.get('/me/wishes/{identifier}', response_model=WishOutput)
+async def get_wish(identifier: int, ctx: Ctx):
+    return await ctx.service.wish(identifier, own(ctx))
 
 
 @router.patch('/me/wishes/{identifier}', response_model=WishOutput)

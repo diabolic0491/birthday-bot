@@ -1,0 +1,10 @@
+import type {components} from './schema'
+export type Me=components['schemas']['MeOutput']
+export type Profile=components['schemas']['OwnProfile']
+export type Wish=components['schemas']['WishOutput']
+export type Employee=Profile & {patronymic:string|null;department:string|null;position:string|null;hired_on:string|null;comment:string|null;is_active:boolean}
+let token:string|undefined
+export function setToken(value?:string){token=value}
+export class ApiError extends Error{status:number;code:string;fields:Record<string,string>;constructor(status:number,data:{message?:string;code?:string;field_errors?:Record<string,string>}){super(data.message||'Не удалось выполнить запрос.');this.status=status;this.code=data.code||'unavailable';this.fields=data.field_errors||{}}}
+export async function api<T>(path:string, options:{method?:string;body?:unknown;key?:string;signal?:AbortSignal}={}):Promise<T>{const headers:Record<string,string>={};if(token)headers.Authorization=`Bearer ${token}`;if(options.key)headers['Idempotency-Key']=options.key;const isFile=options.body instanceof FormData;if(options.body&&!isFile)headers['Content-Type']='application/json';const response=await fetch('/api/v1'+path,{method:options.method||'GET',headers,body:options.body?(isFile?options.body as FormData:JSON.stringify(options.body)):undefined,signal:options.signal,cache:'no-store',credentials:'omit'});if(!response.ok){const data=await response.json().catch(()=>({}));if(!path.startsWith('/auth/')&&(response.status===401||response.status===403))window.dispatchEvent(new CustomEvent('api-denied',{detail:response.status}));throw new ApiError(response.status,data)}return response.json() as Promise<T>}
+export async function download(path:string){const response=await fetch('/api/v1'+path,{headers:token?{Authorization:`Bearer ${token}`}:{},cache:'no-store',credentials:'omit'});if(!response.ok)throw new ApiError(response.status,await response.json().catch(()=>({})));const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='birthdai.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}

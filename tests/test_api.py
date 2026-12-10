@@ -129,3 +129,29 @@ async def test_launch_replay_bounded_and_no_mass_assignment(db, api):
         assert (await cli.post('/api/v1/auth/telegram',json={'init_data':raw})).status_code == 429
         result=await cli.post('/api/v1/auth/telegram',json={'init_data':raw,'role':'admin'})
         assert result.status_code == 422 and raw not in result.text
+
+
+def test_replay_digest_is_canonical_across_url_encoding_and_order():
+    from urllib.parse import parse_qsl, quote
+    raw = signed()
+    reversed_raw = urlencode(list(reversed(parse_qsl(raw))), quote_via=quote)
+    now = datetime.now(timezone.utc)
+    assert verify_init_data(raw,TOKEN,now) == verify_init_data(reversed_raw,TOKEN,now)
+
+
+async def test_auth_and_mutation_do_not_require_second_pool_slot(db, api):
+    import asyncio
+    from app.db import create_database
+    await register(db,10002)
+    engine,sessions=create_database(db.engine.url,connect_args=db.config.attributes['connect_args'],
+                                    pool_size=1,max_overflow=0,pool_timeout=1)
+    small=create_app(api.state.settings,sessions)
+    async def scenario():
+        async with client(small,10002) as cli:
+            response=await cli.post('/api/v1/me/profile',json={'first_name':'Анна','last_name':'Примерова',
+                'birth_day':1,'birth_month':1},headers=key())
+            assert response.status_code == 200,response.text
+    try:
+        await asyncio.wait_for(scenario(),5)
+    finally:
+        await engine.dispose()
