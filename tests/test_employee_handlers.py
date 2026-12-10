@@ -1,3 +1,4 @@
+from tests.test_handlers import confirm_dialog
 from datetime import date
 
 import pytest
@@ -70,10 +71,12 @@ async def test_archive_and_restore_buttons(db, telegram):
     employee = await create(db)
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, callback_update(data=f'emp:archive:{employee.id}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     assert 'архивирован' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data='emp:list:archived:0'))
     assert 'Всего: 1' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data=f'emp:restore:{employee.id}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     assert 'восстановлен' in sent_methods(bot)[-1].text
 
 

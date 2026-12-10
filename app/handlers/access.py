@@ -37,8 +37,8 @@ def build_router(sessions, bot_username: str):
 
     async def menu(service, actor_id, private):
         user = await service.require(actor_id, private=private)
-        return (f'🎂 Birthday Bot\nВаша роль: {ROLE_LABELS[user.role]}.\n'
-                'Настройки доступны в меню.', main_menu(user.role))
+        from app.dialogs.overview import menu_text
+        return await menu_text(service.repo.session, user.role), main_menu(user.role)
 
     @router.message(CommandStart())
     async def start(message: Message, command: CommandObject):
@@ -110,7 +110,7 @@ def build_router(sessions, bot_username: str):
         await execute(message, menu)
 
     root = Router(name='bot')
-    dialogs, navigation = build_dialog_router(sessions)
+    dialogs, navigation = build_dialog_router(sessions, bot_username)
     root.message.outer_middleware(navigation)
     root.callback_query.outer_middleware(navigation)
     root.include_router(dialogs)

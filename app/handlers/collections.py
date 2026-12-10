@@ -97,7 +97,7 @@ def card_text(report):
              f'Подарок/расходы: {amount(report["gift_cost"])}. Остаток: {amount(report["balance"])}.',
              f'Предложенный взнос: {amount(report["fixed_amount"]) if report["fixed_amount"] is not None else "произвольный"}.']
     if report['is_responsible']:
-        lines.append('Вы — ответственный. /collection_members ' + str(report['id']))
+        lines.append('Вы — ответственный за сбор.')
     if report['own']:
         own = report['own']
         lines.append(f'Ваш взнос: {amount(own["paid"])}. До предложенного: {amount(own["remaining"])}.')
@@ -140,6 +140,24 @@ def build_collection_router(sessions):
                 buttons.append([button('Закрыть сбор', f'collect:close:{collection_id}')])
         elif report['status'] == 'closed' and actor.role in STAFF:
             buttons.append([button('В архив', f'collect:archive:{collection_id}')])
+        if actor.role in STAFF and report['status'] != 'archived':
+            buttons.append([button('Редактировать', f'ux:collection_edit:{collection_id}:0')])
+            if report['status'] == 'open':
+                buttons.append([button('Участие сотрудников', f'ux:members:{collection_id}:0')])
+                buttons.append([button('Напомнить участникам', f'ux:remind:{collection_id}:0')])
+        if actor.role in STAFF and not report['is_responsible'] and report['status'] != 'archived':
+            buttons.append([button('Учесть известную операцию', f'ux:known_money:{collection_id}:0')])
+        if report['is_responsible']:
+            if report['status'] != 'archived':
+                buttons.append([button('Учесть взнос / возврат', f'ux:money:{collection_id}:0')])
+            buttons.append([button('Участники', f'ux:participants:{collection_id}:0'),
+                            button('Аудит сбора', f'ux:collection_audit:{collection_id}:0')])
+        if report['is_responsible'] or report['own']:
+            buttons.append([button('История операций', f'ux:history:{collection_id}:0')])
+        if actor.role == Role.ADMIN:
+            buttons.append([button('Скачать отчёт', f'ux:export_report:{collection_id}:0')])
+        if actor.role in STAFF:
+            buttons.append([button('Создать сбор', 'ux:form:collection:0')])
         buttons.append([button('Список сборов', 'collect:list:open:0')])
         return card_text(report), InlineKeyboardMarkup(inline_keyboard=buttons)
 

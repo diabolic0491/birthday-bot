@@ -38,6 +38,8 @@ def card_keyboard(employee, role):
     action, label = ('archive', 'В архив') if employee.is_active else ('restore', 'Восстановить')
     rows.append([button(label, f'emp:{action}:{employee.id}')])
     if role == Role.ADMIN:
+        rows.append([button('Привязать аккаунт', f'ux:link:{employee.id}:0'),
+                     button('Пригласить сотрудника', f'ux:invite:{employee.id}:0')])
         rows.append([button('Удалить…', f'emp:delete:{employee.id}')])
     rows.append([button('Список сотрудников', 'emp:list:active:0')])
     return InlineKeyboardMarkup(inline_keyboard=rows)

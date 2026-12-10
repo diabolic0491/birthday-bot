@@ -1,3 +1,4 @@
+from tests.test_handlers import confirm_dialog
 from decimal import Decimal
 
 import pytest
@@ -85,9 +86,12 @@ async def test_state_buttons_and_optout_are_checked_in_services(db, telegram):
     await dispatcher.feed_update(bot, callback_update(actor=10003, data=f'collect:close:{identifier}'))
     assert 'Доступ запрещён' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(actor=10003, data=f'collect:optout:{identifier}'))
+    await confirm_dialog(bot, dispatcher, actor=10003)
     assert 'выбор сохранён' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data=f'collect:close:{identifier}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     await dispatcher.feed_update(bot, callback_update(data=f'collect:archive:{identifier}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     assert (await db.collections('report', 10001, identifier, private=True))['status'] == 'archived'
 
 

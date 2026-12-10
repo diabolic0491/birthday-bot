@@ -1,3 +1,4 @@
+from tests.test_handlers import confirm_dialog
 from decimal import Decimal
 
 import pytest
@@ -70,6 +71,7 @@ async def test_staff_commands_and_current_role_callbacks(db, telegram):
     await dispatcher.feed_update(bot, callback_update(actor=10004, data=f'wish:delete:{identifier}'))
     assert 'Доступ запрещён' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(actor=10002, data=f'wish:delete:{identifier}'))
+    await confirm_dialog(bot, dispatcher, actor=10002)
     assert 'Пожелание удалено' in sent_methods(bot)[-1].text
 
 

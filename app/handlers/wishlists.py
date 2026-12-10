@@ -69,7 +69,7 @@ def build_wishlist_router(sessions):
         actor = await access.require(actor_id, private=private)
         if employee_id is None and actor.employee_id is None:
             return ('Карточка сотрудника не привязана. Обратитесь к администратору. '
-                    'Списки коллег: /wishlists'), main_menu(actor.role)
+                    'Выберите вишлист коллеги.'), InlineKeyboardMarkup(inline_keyboard=[[button('Коллеги', 'wish:directory:0'), button('Главное меню', 'menu:home')]])
         result = await WishlistService(access.repo.session).list(actor_id, employee_id, private=private, page=page)
         text = f'Вишлист: {result["name"]}. Страница {page+1}.\n'
         text += '\n'.join(f'№{item["id"]}: {item["title"]} — {price(item)}' for item in result['items'])
@@ -84,9 +84,8 @@ def build_wishlist_router(sessions):
         if nav:
             buttons.append(nav)
         if result['can_edit']:
-            text += (f'\nДобавить: /wish_add_for {result["employee_id"]} предмет=Тестовая книга'
-                     if actor.role in STAFF else '\nДобавить: /wish_add предмет=Тестовая книга')
-        buttons.append([button('Коллеги', 'wish:directory:0'), button('Помощь', 'wish:help')])
+            buttons.append([button('Добавить пожелание', f'ux:wish_add:{result["employee_id"]}:0')])
+        buttons.append([button('Коллеги', 'wish:directory:0'), button('Главное меню', 'menu:home')])
         return text, InlineKeyboardMarkup(inline_keyboard=buttons)
 
     async def card(access, actor_id, private, item_id):

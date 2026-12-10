@@ -137,3 +137,10 @@ async def test_malformed_admin_commands(telegram, text):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(text=text))
     assert 'Действие недоступно' in sent_methods(bot)[-1].text
+
+
+async def confirm_dialog(bot, dispatcher, actor=10001):
+    response = next(method for method in reversed(sent_methods(bot)) if getattr(method, 'reply_markup', None))
+    data = next(button.callback_data for row in response.reply_markup.inline_keyboard
+                for button in row if button.text == 'Сохранить')
+    await dispatcher.feed_update(bot, callback_update(actor=actor, data=data))
