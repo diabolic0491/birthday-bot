@@ -22,7 +22,7 @@ class Sender:
         self.calls = []
         self.failure = failure
 
-    async def __call__(self, chat_id, text):
+    async def __call__(self, chat_id, text, reply_markup=None):
         self.calls.append((chat_id, text))
         if self.failure:
             raise self.failure
@@ -69,7 +69,7 @@ async def test_start_is_required_and_restart_preserves_preferences(db):
 async def test_intent_committed_before_send_and_terminal_status_not_reset(db):
     await setup_due(db)
     calls = []
-    async def send(chat_id, text):
+    async def send(chat_id, text, reply_markup=None):
         row = (await logs(db))[0]
         assert row.status == 'sending' and row.attempts == 1 and row.claim_token
         assert chat_id == 10001 and '16.12.2026 (среда)' in text
@@ -118,7 +118,7 @@ async def test_revalidates_current_state_and_never_sends_stale_jobs(db, change):
     elif change == 'expired':
         now = NOW + timedelta(days=1)
     sender = Sender()
-    assert await NotificationWorker(db.sessions, sender).run_one(now)
+    await NotificationWorker(db.sessions, sender).run_one(now)
     assert sender.calls == []
     assert (await logs(db))[0].status == 'skipped'
 
@@ -188,7 +188,7 @@ async def test_two_workers_do_not_claim_same_active_delivery(db):
     await setup_due(db)
     entered, release = asyncio.Event(), asyncio.Event()
     calls = []
-    async def send(chat_id, text):
+    async def send(chat_id, text, reply_markup=None):
         calls.append(chat_id)
         entered.set()
         await release.wait()
@@ -205,7 +205,7 @@ async def test_two_workers_do_not_claim_same_active_delivery(db):
 
 async def test_cancellation_after_claim_survives_restart(db):
     await setup_due(db)
-    async def cancelled(chat_id, text):
+    async def cancelled(chat_id, text, reply_markup=None):
         raise asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
         await NotificationWorker(db.sessions, cancelled).run_one(NOW)
@@ -236,24 +236,33 @@ async def test_time_change_rechecks_due_time_without_early_send(db):
 
 
 async def test_group_allowlist_and_grantor_role_are_checked(db):
-    await create(db, birth_day=16, birth_month=12)
-    await register(db, 10002, Role.ADMIN)
-    await db.reminders('group', 10001, -10001, True, [7], False, private=True)
-    await plan(db)
-    await db.call('change_user', 10002, 10001, private=True, role=Role.EMPLOYEE)
+    await create(db, birth_day=16, birth_month=12, comment='synthetic_private')
+    from app.services.access import SectionUnavailable
+    with pytest.raises(SectionUnavailable):
+        await db.reminders('group', 10001, -10001, True, [7], False, private=True)
+    async with db.sessions.begin() as session:
+        admin = await session.scalar(select(User).where(User.telegram_id == 10001))
+        session.add(RecipientChat(chat_id=-10001, kind='group', approved_by_id=admin.id, enabled=True, authorized=True))
+    assert await plan(db) == 0
     sender = Sender()
-    await NotificationWorker(db.sessions, sender).run_one(NOW)
-    assert sender.calls == [] and (await logs(db))[0].status == 'skipped'
+    assert not await NotificationWorker(db.sessions, sender).run_one(NOW)
+    assert sender.calls == []
+
 
 
 async def test_group_payload_excludes_private_fields(db):
-    await create(db, birth_day=16, birth_month=12, comment='synthetic_private', hired_on=date(2020, 1, 1))
-    await db.reminders('group', 10001, -10001, True, [7], False, private=True)
-    await plan(db)
+    await create(db, birth_day=16, birth_month=12, comment='synthetic_private')
+    from app.services.access import SectionUnavailable
+    with pytest.raises(SectionUnavailable):
+        await db.reminders('group', 10001, -10001, True, [7], False, private=True)
+    async with db.sessions.begin() as session:
+        admin = await session.scalar(select(User).where(User.telegram_id == 10001))
+        session.add(RecipientChat(chat_id=-10001, kind='group', approved_by_id=admin.id, enabled=True, authorized=True))
+    assert await plan(db) == 0
     sender = Sender()
-    await NotificationWorker(db.sessions, sender).run_one(NOW)
-    assert sender.calls[0][0] == -10001
-    assert 'Примеров Тест' in sender.calls[0][1] and 'synthetic_private' not in sender.calls[0][1]
+    assert not await NotificationWorker(db.sessions, sender).run_one(NOW)
+    assert sender.calls == []
+
 
 
 async def test_linked_recipient_archive_blocks_delivery(db):

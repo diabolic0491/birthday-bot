@@ -38,6 +38,7 @@ class EventNotifications:
         ))
 
     async def plan(self, today, settings, recipients):
+        recipients = [recipient for recipient in recipients if await self.reminders.eligible(recipient)]
         end = today + timedelta(days=7)
         count = 0
         events = await self.repo.scheduled(today, end + timedelta(days=7), staff=True)
@@ -87,7 +88,7 @@ class EventNotifications:
         if row.attempts > 8:
             return None, 'attempts_exhausted'
         if event:
-            text = Entry(row.occurrence, event.title, event.id, event.starts_at, event.location).line()
+            text = Entry(row.occurrence, event.title, event_id=event.id, starts_at=event.starts_at, location=event.location).line()
         else:
             start, end = month_bounds(row.occurrence)
             rows = await self.calendar.entries(start, end, settings.leap_policy, recipient_id=recipient.id)
@@ -95,7 +96,7 @@ class EventNotifications:
             for entry in rows:
                 line = entry.line()
                 if len(('\n'.join(lines) + '\n' + line).encode('utf-16-le')) > 7800:
-                    lines.append(f'Полный список: /summary {start:%m.%Y}')
+                    lines.append('Полный список — в разделе «Дни рождения».')
                     break
                 lines.append(line)
             text = '\n'.join(lines)

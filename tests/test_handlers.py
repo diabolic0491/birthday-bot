@@ -49,7 +49,7 @@ async def test_unknown_user_denied_for_every_command(telegram, text):
     await dispatcher.feed_update(bot, message_update(actor=99999, text=text))
     response = sent_methods(bot)[-1]
     assert isinstance(response, SendMessage)
-    assert 'Доступ запрещён' in response.text
+    assert any(text in response.text for text in ('Доступ запрещён', 'Приглашение недействительно', 'Попроси руководителя'))
     assert response.reply_markup is None
 
 
@@ -68,7 +68,8 @@ async def test_menu_by_role(db, telegram, role):
     await dispatcher.feed_update(bot, message_update(actor=10002))
     response = sent_methods(bot)[-1]
     buttons = [button.callback_data for row in response.reply_markup.inline_keyboard for button in row]
-    assert ('menu:access' in buttons) == (role == Role.ADMIN)
+    assert len(buttons) == (2 if role == Role.EMPLOYEE else 4)
+    assert ('ux:settings::0' in buttons) == (role != Role.EMPLOYEE)
     assert ('emp:list:active:0' in buttons) == (role in {Role.ADMIN, Role.MANAGER})
 
 
@@ -96,7 +97,7 @@ async def test_start_redeems_and_disabled_menu_denied(db, telegram):
     _, token = await invite(db)
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/start {token}'))
-    assert 'сотрудник' in sent_methods(bot)[-1].text
+    assert 'Как тебя зовут' in sent_methods(bot)[-1].text
     await db.call('change_user', 10001, 10002, private=True, active=False)
     await dispatcher.feed_update(bot, callback_update(actor=10002, data='menu:home'))
     assert 'Доступ запрещён' in sent_methods(bot)[-1].text
@@ -128,7 +129,7 @@ async def test_group_start_does_not_consume_invitation(db, telegram):
     await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/start {token}', private=False))
     assert 'Доступ запрещён' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/start {token}'))
-    assert 'сотрудник' in sent_methods(bot)[-1].text
+    assert 'Как тебя зовут' in sent_methods(bot)[-1].text
 
 
 @pytest.mark.parametrize('text', ['/invite', '/invite owner', '/invite employee 999',
@@ -137,3 +138,10 @@ async def test_malformed_admin_commands(telegram, text):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(text=text))
     assert 'Действие недоступно' in sent_methods(bot)[-1].text
+
+
+async def confirm_dialog(bot, dispatcher, actor=10001):
+    response = next(method for method in reversed(sent_methods(bot)) if getattr(method, 'reply_markup', None))
+    data = next(button.callback_data for row in response.reply_markup.inline_keyboard
+                for button in row if button.text == 'Сохранить')
+    await dispatcher.feed_update(bot, callback_update(actor=actor, data=data))

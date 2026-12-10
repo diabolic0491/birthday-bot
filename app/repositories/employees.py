@@ -10,8 +10,10 @@ class EmployeeRepository:
     async def get(self, employee_id):
         return await self.session.get(Employee, employee_id, populate_existing=True)
 
-    async def search(self, query, status, page, page_size):
+    async def search(self, query, status, page, page_size, exclude_id=None):
         filters = []
+        if exclude_id is not None:
+            filters.append(Employee.id != exclude_id)
         if status != 'all':
             filters.append(Employee.is_active.is_(status == 'active'))
         for term in query.split():

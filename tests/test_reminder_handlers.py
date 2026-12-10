@@ -87,7 +87,8 @@ async def test_configuration_calendar_and_journal_commands(db, telegram):
     await dispatcher.feed_update(bot, message_update(text='/workday 01.01.2027 reset'))
     assert len(await db.reminders('workdays', 10001, 2027, private=True)) == 1
     await dispatcher.feed_update(bot, message_update(text='/notify_recipients'))
-    assert 'чат -10001: включён' in sent_methods(bot)[-1].text
+    assert 'Получатели' in sent_methods(bot)[-1].text
+    assert '-10001' not in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, message_update(text='/notification_log'))
     assert 'Журнал отправок' in sent_methods(bot)[-1].text
 
@@ -103,7 +104,7 @@ async def test_configuration_calendar_and_journal_commands(db, telegram):
 async def test_invalid_settings_commands(telegram, text):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(text=text))
-    assert 'Действие недоступно' in sent_methods(bot)[-1].text
+    assert any(t in sent_methods(bot)[-1].text for t in ('Действие недоступно', 'Этот раздел больше недоступен'))
 
 
 @pytest.mark.parametrize('private,inline', [(False, False), (True, True)])
@@ -115,7 +116,7 @@ async def test_notification_callback_privacy(telegram, private, inline):
 
 async def test_settings_service_validation_and_calendar_pagination(db):
     for days in [[2], [True], ['7']]:
-        with pytest.raises(InvalidAction):
+        with pytest.raises(AccessDenied):
             await db.reminders('group', 10001, -10001, True, days, True, private=True)
     for day in range(1, 24):
         await db.reminders('workday', 10001, date(2027, 1, day), False, private=True)

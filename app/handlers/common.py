@@ -2,7 +2,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, LinkPreviewOptions, 
 
 from app.excel import ExcelError
 from app.repositories.access import AccessRepository
-from app.services.access import AccessDenied, AccessService, InvalidAction, InvalidInvitation
+from app.services.access import AccessDenied, SectionUnavailable, AccessService, InvalidAction, InvalidInvitation
 
 
 DENIED = 'Доступ запрещён. Используйте личный чат и действующее приглашение.'
@@ -21,6 +21,8 @@ async def execute(sessions, event, action, roles=None, *, disable_preview=False)
             elif not private:
                 raise AccessDenied
             result = await action(service, actor_id, private)
+    except SectionUnavailable:
+        result = ('Этот раздел больше недоступен', None)
     except AccessDenied:
         result = (DENIED, None)
     except InvalidInvitation:
@@ -30,7 +32,9 @@ async def execute(sessions, event, action, roles=None, *, disable_preview=False)
                   'Лимиты: 2 МБ, один лист, 1000 сотрудников. '
                   'При конфликте подтверждения загрузите файл заново. /excel_template', None)
     except (InvalidAction, ValueError, IndexError):
-        result = ('Действие недоступно или неверный формат команды. /menu', None)
+        result = ('Действие недоступно. Проверьте данные.', None)
+    if result is None:
+        return
     # Responses follow commit, so Telegram failures cannot roll back a mutation.
     options = {'link_preview_options': LinkPreviewOptions(is_disabled=True)} if disable_preview else {}
     if isinstance(result[0], BufferedInputFile):
@@ -39,7 +43,7 @@ async def execute(sessions, event, action, roles=None, *, disable_preview=False)
         if result[1] is None:
             await event.answer(result[0], show_alert=True)
         else:
-            await event.answer()
-            await message.answer(result[0], reply_markup=result[1], **options)
+            from app.dialogs.core import respond
+            await respond(event, *result)
     else:
         await event.answer(result[0], reply_markup=result[1], **options)

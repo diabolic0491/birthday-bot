@@ -97,6 +97,22 @@ class ExcelService:
                  for number, data in rows[:5]]
         return len(rows), names, errors, token
 
+    async def resume(self, actor_id, *, private):
+        actor = await self.authorize(actor_id, private, write=True)
+        now = await self.employees.access_repo.now()
+        request = await self.session.scalar(select(EmployeeImport).where(
+            EmployeeImport.actor_id == actor.id, EmployeeImport.consumed_at.is_(None),
+            EmployeeImport.expires_at > now).execution_options(populate_existing=True))
+        if request is None:
+            raise ExcelError
+        rows = list(enumerate(request.payload, start=2))
+        errors = await self.validate(actor, rows)
+        token = secrets.token_urlsafe(18)
+        request.token_digest = hashlib.sha256(token.encode()).hexdigest()
+        names = [f'{number}. {data.get("last_name", "")} {data.get("first_name", "")}'[:210]
+                 for number, data in rows[:5]]
+        return len(rows), names, errors, token
+
     async def confirm(self, actor_id, token, *, private, cancel=False):
         actor = await self.authorize(actor_id, private, write=True)
         if not isinstance(token, str) or not re.fullmatch('[A-Za-z0-9_-]{24}', token):
@@ -122,6 +138,9 @@ class ExcelService:
 
     async def export(self, actor_id, kind, *, private, month=None, collection_id=None):
         actor = await self.authorize(actor_id, private, export=True, write=True)
+        if kind in {'collections', 'report'}:
+            from app.services.access import SectionUnavailable
+            raise SectionUnavailable
         settings = await ReminderService(self.session).repo.settings()
         today = (await self.employees.access_repo.now()).astimezone(ZoneInfo(settings.timezone)).date()
         if kind == 'report' and (type(collection_id) is not int or not 0 < collection_id < 2**31):

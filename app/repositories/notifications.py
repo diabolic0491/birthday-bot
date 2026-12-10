@@ -3,13 +3,55 @@ from datetime import timedelta
 
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 
-from app.models import NonworkingDay, NotificationLog, RecipientChat, ReminderSettings
+from app.models import Employee, NonworkingDay, NotificationLog, RecipientChat, ReminderSettings, Role, User
 
 
 class NotificationRepository:
     def __init__(self, session):
         self.session = session
+
+    def eligible_ids(self, *, enabled=True):
+        owner, grantor = aliased(User), aliased(User)
+        owner_employee, grantor_employee = aliased(Employee), aliased(Employee)
+        return (select(RecipientChat.id).join(owner, owner.id == RecipientChat.user_id)
+                .join(grantor, grantor.id == RecipientChat.approved_by_id)
+                .outerjoin(owner_employee, owner_employee.id == owner.employee_id)
+                .outerjoin(grantor_employee, grantor_employee.id == grantor.employee_id)
+                .where(RecipientChat.kind == 'private', RecipientChat.enabled.is_(True) if enabled else True,
+                       RecipientChat.authorized.is_(True), RecipientChat.chat_id == owner.telegram_id,
+                       owner.is_active.is_(True), owner.role.in_([Role.ADMIN, Role.MANAGER]),
+                       owner.started_at.is_not(None), grantor.is_active.is_(True), grantor.role == Role.ADMIN,
+                       or_(owner.employee_id.is_(None), owner_employee.is_active.is_(True)),
+                       or_(grantor.employee_id.is_(None), grantor_employee.is_active.is_(True))))
+
+    async def is_eligible(self, recipient_id):
+        return (await self.session.scalar(self.eligible_ids().where(RecipientChat.id == recipient_id))) is not None
+
+    async def suppress_forbidden(self):
+        # Never erase sent history. A fenced in-flight attempt remains uncertain.
+        await self.session.execute(update(NotificationLog).where(
+            NotificationLog.status.in_(['pending', 'retry', 'sending']),
+            or_(NotificationLog.collection_id.is_not(None), NotificationLog.kind.like('collection%'),
+                NotificationLog.recipient_id.not_in(self.eligible_ids())),
+        ).values(status='skipped', last_error='ux_v2_policy', claim_token=None, lease_until=None,
+                 uncertain=or_(NotificationLog.uncertain, NotificationLog.status == 'sending')))
+        await self.session.execute(update(RecipientChat).where(
+            RecipientChat.id.not_in(self.eligible_ids(enabled=False)),
+        ).values(enabled=False, authorized=False))
+
+    async def resume_future(self, recipient_id, now):
+        """Explicit enable only: no sent, attempted, expired or financial jobs."""
+        await self.session.execute(update(NotificationLog).where(
+            NotificationLog.recipient_id == recipient_id,
+            NotificationLog.recipient_id.in_(self.eligible_ids()),
+            NotificationLog.status == 'skipped', NotificationLog.last_error == 'ux_v2_policy',
+            NotificationLog.attempts == 0, NotificationLog.uncertain.is_(False),
+            NotificationLog.due_at >= now, NotificationLog.expires_at > now,
+            NotificationLog.collection_id.is_(None),
+            NotificationLog.kind.in_(['birthday', 'event', 'monthly_summary']),
+        ).values(status='pending', last_error=None, next_attempt_at=NotificationLog.due_at))
 
     async def settings(self):
         return await self.session.get(ReminderSettings, 1, populate_existing=True)
@@ -33,6 +75,7 @@ class NotificationRepository:
         ))
 
     async def claim(self, now):
+        await self.suppress_forbidden()
         row = await self.session.scalar(select(NotificationLog).where(or_(
             and_(NotificationLog.status.in_(['pending', 'retry']), NotificationLog.next_attempt_at <= now,
                  NotificationLog.due_at <= now),

@@ -15,7 +15,7 @@ from app.services.reminders import ReminderService
 
 
 STAFF = {Role.ADMIN, Role.MANAGER}
-class CollectionService:
+class _HistoricalCollectionService:
     def __init__(self, session):
         self.session = session
         self.repo = CollectionRepository(session)
@@ -230,6 +230,18 @@ class CollectionService:
         audit(self.session, actor.id, 'collection', collection.id, status, {}, collection.id)
         await self.session.flush()
 
+    async def participant_balance(self, actor_id, collection_id, employee_id, *, private):
+        actor = await self.authorize(actor_id, private)
+        collection = await self._get(actor, collection_id)
+        if not self.responsible(actor, collection):
+            raise AccessDenied
+        member = await self.repo.member(collection_id, employee_id)
+        if member is None:
+            raise InvalidAction
+        paid = await self.repo.net(collection_id, member.id)
+        return {'paid': paid, 'remaining': max(ZERO, collection.fixed_amount - paid)
+                if collection.fixed_amount is not None else None}
+
     async def participants(self, actor_id, collection_id, *, private, page=0):
         actor = await self.authorize(actor_id, private)
         collection = await self._get(actor, collection_id)
@@ -262,6 +274,17 @@ class CollectionService:
                 query = query.where(model.participant_id == member.id)
         return list(await self.session.scalars(query.order_by(model.id.desc()).offset(page * 10).limit(10)))
 
+    async def reminder_count(self, actor_id, collection_id, *, private):
+        actor = await self.authorize(actor_id, private, staff=True)
+        collection = await self._get(actor, collection_id)
+        if collection.status != 'open' or collection.deadline < await self._today():
+            raise InvalidAction
+        from app.models import RecipientChat
+        from app.services.collection_notifications import CollectionNotifications
+        notifications = CollectionNotifications(self.session)
+        recipients = await self.session.scalars(select(RecipientChat).where(RecipientChat.kind == 'private'))
+        return sum([await notifications.recipient_member(collection, row) is not None for row in recipients])
+
     async def remind(self, actor_id, collection_id, operation_key, *, private):
         actor = await self.authorize(actor_id, private, write=True, staff=True)
         collection = await self._get(actor, collection_id)
@@ -272,3 +295,11 @@ class CollectionService:
         from app.services.collection_notifications import CollectionNotifications
         await CollectionNotifications(self.session).manual(collection, operation_key)
         audit(self.session, actor.id, 'collection', collection.id, 'manual_reminder', {}, collection_id)
+
+
+class CollectionService(_HistoricalCollectionService):
+    """Retired runtime API. Historical implementation is for integrity tests only."""
+
+    async def authorize(self, actor_id, private, *, write=False, staff=False):
+        from app.services.access import SectionUnavailable
+        raise SectionUnavailable

@@ -22,10 +22,10 @@ async def test_empty_wishlist_and_optional_fields(db):
     result = await db.wishlists('list', 10002, private=True)
     assert result['items'] == [] and result['can_edit']
     item_id = await db.wishlists('create', 10002, {'title': 'Тестовая книга'}, private=True)
-    item = await db.wishlists('get', 10003, item_id, private=True)
+    item = await db.wishlists('get', 10001, item_id, private=True)
     assert item['title'] == 'Тестовая книга' and item['url'] is None and item['estimated_cost'] is None
-    assert item['currency'] == 'BYN' and not item['can_edit']
-    assert (await db.wishlists('list', 10003, owner.id, private=True))['items'][0]['id'] == item_id
+    assert item['currency'] == 'BYN' and item['can_edit']
+    assert (await db.wishlists('list', 10001, owner.id, private=True))['items'][0]['id'] == item_id
 
 
 async def test_owner_crud_price_zero_and_clearing(db):
@@ -42,7 +42,7 @@ async def test_owner_crud_price_zero_and_clearing(db):
     assert (await db.wishlists('list', 10002, private=True))['items'] == []
 
 
-async def test_colleague_can_read_but_not_write_other_items(db):
+async def test_colleague_cannot_read_or_write_other_items(db):
     owner, _ = await setup(db)
     item_id = await db.wishlists('create', 10002, {'title': 'Тест'}, private=True)
     for method, args, kwargs in [
@@ -51,7 +51,8 @@ async def test_colleague_can_read_but_not_write_other_items(db):
     ]:
         with pytest.raises(AccessDenied):
             await db.wishlists(method, 10003, *args, private=True, **kwargs)
-    assert (await db.wishlists('get', 10003, item_id, private=True))['title'] == 'Тест'
+    with pytest.raises(AccessDenied):
+        await db.wishlists('get', 10003, item_id, private=True)
 
 
 @pytest.mark.parametrize('role', [Role.ADMIN, Role.MANAGER])
@@ -102,7 +103,7 @@ async def test_archived_target_and_blocked_actor_are_checked(db):
     owner, _ = await setup(db)
     identifier = await db.wishlists('create', 10002, {'title': 'Тест'}, private=True)
     await db.employees('set_active', 10001, owner.id, False, private=True)
-    assert owner.id not in {row['id'] for row in await db.wishlists('directory', 10003, private=True)}
+    assert owner.id not in {row['id'] for row in await db.wishlists('directory', 10001, private=True)}
     for method, args, kwargs in [('list', (owner.id,), {}), ('get', (identifier,), {}),
                                   ('update', (identifier, {'title': 'Новое'}), {}),
                                   ('create', ({'title': 'Тест'},), {'employee_id': owner.id})]:
@@ -132,10 +133,10 @@ async def test_current_role_and_owner_binding_are_used(db):
 
 async def test_directory_has_only_public_names_and_escaped_search(db):
     owner, _ = await setup(db)
-    directory = await db.wishlists('directory', 10003, private=True, query='владелец')
+    directory = await db.wishlists('directory', 10001, private=True, query='владелец')
     assert directory == [{'id': owner.id, 'name': 'Примеров Владелец'}]
     assert all(set(row) == {'id', 'name'} for row in directory)
-    assert await db.wishlists('directory', 10003, private=True, query='%_') == []
+    assert await db.wishlists('directory', 10001, private=True, query='%_') == []
 
 
 async def test_pagination_and_audit_without_url_or_purchase_state(db):
@@ -143,8 +144,8 @@ async def test_pagination_and_audit_without_url_or_purchase_state(db):
     for index in range(10):
         await db.wishlists('create', 10002, {'title': f'Тест {index:02}',
             'url': f'https://example.invalid/book/{index}'}, private=True)
-    first = await db.wishlists('list', 10003, owner.id, private=True)
-    second = await db.wishlists('list', 10003, owner.id, private=True, page=1)
+    first = await db.wishlists('list', 10001, owner.id, private=True)
+    second = await db.wishlists('list', 10001, owner.id, private=True, page=1)
     assert len(first['items']) == 8 and len(second['items']) == 2
     assert not {row['id'] for row in first['items']} & {row['id'] for row in second['items']}
     async with db.sessions() as session:

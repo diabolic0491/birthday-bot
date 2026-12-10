@@ -12,6 +12,7 @@ from app.handlers.reminders import build_reminder_router
 from app.handlers.collections import build_collection_router
 from app.handlers.wishlists import build_wishlist_router
 from app.handlers.excel import build_excel_router
+from app.dialogs.router import build_dialog_router
 from app.handlers.calendar import build_calendar_router
 from app.services.reminders import ReminderService
 from app.models import Role
@@ -36,17 +37,35 @@ def build_router(sessions, bot_username: str):
 
     async def menu(service, actor_id, private):
         user = await service.require(actor_id, private=private)
-        return (f'🎂 Birthday Bot\nВаша роль: {ROLE_LABELS[user.role]}.\n'
-                'Настройки доступны в меню.', main_menu(user.role))
+        from app.dialogs.overview import menu_text
+        return await menu_text(service.repo.session, user.role), main_menu(user.role)
 
     @router.message(CommandStart())
-    async def start(message: Message, command: CommandObject):
+    async def start(message: Message, command: CommandObject, state):
         async def action(service, actor_id, private):
-            if command.args:
-                await service.redeem(actor_id, command.args, private=private)
+            from app.services.access import InvalidInvitation
+            try:
+                user = await service.enter_start(actor_id, command.args, private=private)
+            except InvalidInvitation:
+                if command.args:
+                    raise
+                return 'Попроси руководителя прислать приглашение.', None
             await ReminderService(service.repo.session).started(actor_id, private=private)
+            if user.role == Role.EMPLOYEE and user.employee_id is None:
+                return None
             return await menu(service, actor_id, private)
         await execute(message, action, roles=False)
+        async with sessions.begin() as session:
+            from app.services.access import AccessService, AccessDenied, InvalidInvitation
+            from app.repositories.access import AccessRepository
+            try:
+                user = await AccessService(AccessRepository(session)).require(message.from_user.id,
+                    private=message.chat.type == 'private' and message.chat.id == message.from_user.id)
+                onboarding = user.role == Role.EMPLOYEE and user.employee_id is None
+            except AccessDenied:
+                onboarding = False
+        if onboarding:
+            await controller.begin(message, state, 'profile')
 
     @router.message(Command('menu'))
     async def show_menu(message: Message):
@@ -109,6 +128,10 @@ def build_router(sessions, bot_username: str):
         await execute(message, menu)
 
     root = Router(name='bot')
+    dialogs, navigation, controller = build_dialog_router(sessions, bot_username)
+    root.message.outer_middleware(navigation)
+    root.callback_query.outer_middleware(navigation)
+    root.include_router(dialogs)
     root.include_router(build_excel_router(sessions))
     root.include_router(build_calendar_router(sessions))
     root.include_router(build_wishlist_router(sessions))

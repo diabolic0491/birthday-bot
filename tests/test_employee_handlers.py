@@ -1,7 +1,8 @@
+from tests.test_handlers import confirm_dialog
 from datetime import date
 
 import pytest
-from aiogram.methods import AnswerCallbackQuery, SendMessage
+from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 
 from app.employee_views import employee_card
 from app.models import Role
@@ -57,8 +58,10 @@ async def test_employee_commands_and_card_date_format(db, telegram):
     employee_id = employees[0].id
     await dispatcher.feed_update(bot, message_update(text=f'/employee {employee_id}'))
     response = sent_methods(bot)[-1]
-    assert '01.01.2020 (среда)' in response.text and 'год рождения не указан' in response.text
-    assert 'Тестович' in response.text and 'Тестировщик' in response.text
+    assert 'год рождения не указан' in response.text and 'Тестович' in response.text
+    await dispatcher.feed_update(bot, callback_update(data=f'ux:employee_more:{employee_id}:0'))
+    assert '01.01.2020 (среда)' in sent_methods(bot)[-1].text
+    assert 'Тестировщик' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, message_update(text=f'/employee_edit {employee_id} комментарий=; др=29.02.2024'))
     employee = await db.employees('get', 10001, employee_id, private=True)
     assert employee.comment is None and employee.birth_year == 2024
@@ -70,10 +73,12 @@ async def test_archive_and_restore_buttons(db, telegram):
     employee = await create(db)
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, callback_update(data=f'emp:archive:{employee.id}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     assert 'архивирован' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data='emp:list:archived:0'))
-    assert 'Всего: 1' in sent_methods(bot)[-1].text
+    assert 'Сотрудники: 1' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data=f'emp:restore:{employee.id}'))
+    await confirm_dialog(bot, dispatcher, actor=10001)
     assert 'восстановлен' in sent_methods(bot)[-1].text
 
 
@@ -82,7 +87,7 @@ async def test_two_step_deletion_and_cancel(db, telegram):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, callback_update(data=f'emp:delete:{employee.id}'))
     response = sent_methods(bot)[-1]
-    assert isinstance(response, SendMessage) and 'Удалить сотрудника' in response.text
+    assert isinstance(response, EditMessageText) and 'Удалить сотрудника' in response.text
     buttons = response.reply_markup.inline_keyboard[0]
     assert await db.employees('get', 10001, employee.id, private=True)
     await dispatcher.feed_update(bot, callback_update(data=buttons[1].callback_data))
@@ -149,4 +154,4 @@ async def test_deletion_confirmation_survives_router_restart(db, telegram):
 async def test_missing_year_uses_next_occurrence_for_weekday(db):
     employee = await create(db, birth_day=1, birth_month=1)
     text = employee_card(employee, None, date(2026, 12, 31))
-    assert '01.01.2027 (пятница)' in text
+    assert '01.01.2027 (пятница)' in text and 'Через 1 дн.' in text
