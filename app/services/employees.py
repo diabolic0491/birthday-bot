@@ -132,12 +132,14 @@ class EmployeeService:
         user = await self.access_repo.employee_user(employee_id)
         return user.telegram_id if user else None
 
-    async def search(self, actor_id, *, private, query='', status='active', page=0):
+    async def search(self, actor_id, *, private, query='', status='active', page=0, exclude_id=None):
         await self._authorize(actor_id, private)
         if (not isinstance(query, str) or len(query) > 100 or status not in {'active', 'archived', 'all'}
                 or type(page) is not int or not 0 <= page <= 10000):
             raise InvalidAction
-        return await self.repo.search(query.strip(), status, page, PAGE_SIZE)
+        if exclude_id is not None and (type(exclude_id) is not int or not 0 < exclude_id < 2**31):
+            raise InvalidAction
+        return await self.repo.search(query.strip(), status, page, PAGE_SIZE, exclude_id)
 
     async def set_active(self, actor_id, employee_id, active, *, private):
         actor = await self._authorize(actor_id, private, write=True)

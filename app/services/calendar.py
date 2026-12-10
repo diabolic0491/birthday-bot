@@ -65,6 +65,11 @@ class CalendarService:
         event = await self._event(identifier)
         return event, await self.repo.audience(identifier)
 
+    async def responsible_telegram_id(self, actor_id, identifier, *, private):
+        from app.models import User
+        event, _ = await self.inspect(actor_id, identifier, private=private)
+        return (await self.session.get(User, event.responsible_id)).telegram_id
+
     async def save(self, actor_id, data, *, private, identifier=None):
         actor = await self._staff(actor_id, private, write=True)
         if not isinstance(data, dict) or not data or data.keys() - FIELDS:
