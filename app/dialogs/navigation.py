@@ -54,6 +54,10 @@ class Browser:
         try:
             async with self.sessions.begin() as session:
                 actor = await AccessService(AccessRepository(session)).require(actor_id, private=private)
+                limit = 2**63 if screen in {'assign', 'assign_on', 'assign_off'} else 2**31
+                if screen in {'assign', 'assign_on', 'assign_off', 'employee_more', 'event'}:
+                    if not 0 < int(value) < limit:
+                        raise InvalidAction
                 if screen not in {'profile'} and actor.role not in STAFF:
                     raise AccessDenied
                 text, rows = 'Выберите действие.', []

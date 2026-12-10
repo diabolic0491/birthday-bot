@@ -41,6 +41,18 @@ class NotificationRepository:
             RecipientChat.id.not_in(self.eligible_ids(enabled=False)),
         ).values(enabled=False, authorized=False))
 
+    async def resume_future(self, recipient_id, now):
+        """Explicit enable only: no sent, attempted, expired or financial jobs."""
+        await self.session.execute(update(NotificationLog).where(
+            NotificationLog.recipient_id == recipient_id,
+            NotificationLog.recipient_id.in_(self.eligible_ids()),
+            NotificationLog.status == 'skipped', NotificationLog.last_error == 'ux_v2_policy',
+            NotificationLog.attempts == 0, NotificationLog.uncertain.is_(False),
+            NotificationLog.due_at >= now, NotificationLog.expires_at > now,
+            NotificationLog.collection_id.is_(None),
+            NotificationLog.kind.in_(['birthday', 'event', 'monthly_summary']),
+        ).values(status='pending', last_error=None, next_attempt_at=NotificationLog.due_at))
+
     async def settings(self):
         return await self.session.get(ReminderSettings, 1, populate_existing=True)
 

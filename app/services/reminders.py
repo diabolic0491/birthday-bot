@@ -55,6 +55,10 @@ class ReminderService:
             recipient.enabled, recipient.days, recipient.extra_workday = enabled, sorted(set(days), reverse=True), extra
             audit(self.session, user.id, 'recipient', recipient.id, 'preferences_changed')
             await self.session.flush()
+            if enabled:
+                await self.repo.resume_future(recipient.id, await self.access_repo.now())
+            else:
+                await self.repo.suppress_forbidden()
         return recipient
 
     async def group(self, actor_id, chat_id, enabled, days, extra, *, private):
@@ -63,6 +67,8 @@ class ReminderService:
 
     async def assign(self, actor_id, target_id, enabled, *, private):
         actor = await self.authorize(actor_id, private, admin=True, write=True)
+        if type(target_id) is not int or not 0 < target_id < 2**63:
+            raise InvalidAction
         target = await self.access.require(target_id, private=True, roles={Role.ADMIN, Role.MANAGER})
         if type(enabled) is not bool or target.started_at is None:
             raise InvalidAction
@@ -76,6 +82,8 @@ class ReminderService:
         await self.session.flush()
         audit(self.session, actor.id, 'recipient', recipient.id, 'assigned', {'enabled': enabled})
         await self.repo.suppress_forbidden()
+        if enabled:
+            await self.repo.resume_future(recipient.id, await self.access_repo.now())
         return recipient
 
     async def configure(self, actor_id, *, private, timezone=None, hour=9, minute=0, policy='feb28'):

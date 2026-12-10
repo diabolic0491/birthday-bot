@@ -70,7 +70,7 @@ class WishlistService:
             raise InvalidAction
 
     async def _target(self, actor, employee_id, *, write=False):
-        if type(employee_id) is not int or employee_id <= 0:
+        if type(employee_id) is not int or not 0 < employee_id < 2**31:
             raise InvalidAction
         employee = await self.access_repo.employee(employee_id)
         if employee is None or not employee.is_active:
@@ -102,7 +102,7 @@ class WishlistService:
                 'items': [self._projection(item) for item in await self.repo.items(employee.id, page)]}
 
     async def _item(self, actor, item_id, *, write=False):
-        if type(item_id) is not int or item_id <= 0:
+        if type(item_id) is not int or not 0 < item_id < 2**31:
             raise InvalidAction
         item = await self.repo.get(item_id)
         if item is None:

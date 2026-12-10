@@ -240,3 +240,55 @@ async def test_partial_profile_edit_without_card_cannot_create_invalid_draft(db,
     state = dispatcher.fsm.get_context(bot=bot, chat_id=10002, user_id=10002)
     assert await state.get_state() is None
     assert await profile(db, 'get', 10002, private=True) is None
+
+
+@pytest.mark.parametrize('flow', ['preferences', 'role_change'])
+async def test_explicit_reenable_restores_only_future_unattempted_nonfinancial_jobs(db, flow):
+    from datetime import timedelta
+    from app.repositories.access import AccessRepository
+    await register(db, 10002, Role.MANAGER)
+    await db.reminders('started', 10002, private=True)
+    recipient = await db.reminders('assign', 10001, 10002, True, private=True)
+    async with db.sessions.begin() as session:
+        now = await AccessRepository(session).now()
+        for key, status, attempts, uncertain, delta, kind in [
+            ('future', 'pending', 0, False, 3, 'birthday'),
+            ('past', 'pending', 0, False, -1, 'birthday'),
+            ('sent', 'sent', 1, False, 3, 'birthday'),
+            ('attempted', 'retry', 1, True, 3, 'birthday'),
+            ('money', 'pending', 0, False, 3, 'collection'),
+        ]:
+            due = now + timedelta(days=delta)
+            session.add(NotificationLog(event_key=key, occurrence=due.date(), scheduled_day=due.date(),
+                recipient_id=recipient.id, kind=kind, reasons=[], due_at=due,
+                expires_at=due + timedelta(days=1), next_attempt_at=due,
+                status=status, attempts=attempts, uncertain=uncertain))
+    if flow == 'preferences':
+        await db.reminders('personal', 10002, enabled=False, private=True)
+    else:
+        await db.call('change_user', 10001, 10002, role=Role.EMPLOYEE, private=True)
+        await db.call('change_user', 10001, 10002, role=Role.MANAGER, private=True)
+        await db.reminders('started', 10002, private=True)
+        with pytest.raises(InvalidAction):
+            await db.reminders('personal', 10002, enabled=True, private=True)
+    before = {row.event_key: row.status for row in await logs(db)}
+    assert before['future'] == 'skipped' and before['sent'] == 'sent'
+    if flow == 'preferences':
+        await db.reminders('personal', 10002, enabled=True, private=True)
+    else:
+        await db.reminders('assign', 10001, 10002, True, private=True)
+    rows = {row.event_key: row for row in await logs(db)}
+    assert rows['future'].status == 'pending'
+    assert rows['sent'].status == 'sent'
+    assert all(rows[key].status == 'skipped' for key in ('past', 'attempted', 'money'))
+    assert rows['attempted'].uncertain
+
+
+@pytest.mark.parametrize('screen', ['assign', 'assign_on', 'employee_more'])
+@pytest.mark.parametrize('identifier', [-1, 2**64])
+async def test_forged_entity_ids_rejected_before_postgres_cast(db, telegram, screen, identifier):
+    bot, dispatcher = telegram
+    await dispatcher.feed_update(bot, callback_update(data=f'ux:{screen}:{identifier}:0'))
+    assert 'недоступно' in sent_methods(bot)[-1].text
+    with pytest.raises(InvalidAction):
+        await db.reminders('assign', 10001, identifier, True, private=True)

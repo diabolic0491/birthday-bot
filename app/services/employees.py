@@ -31,7 +31,7 @@ class EmployeeService:
                                          roles={Role.ADMIN} if admin else MANAGERS)
 
     async def _get(self, employee_id):
-        if type(employee_id) is not int or employee_id <= 0:
+        if type(employee_id) is not int or not 0 < employee_id < 2**31:
             raise InvalidAction
         employee = await self.repo.get(employee_id)
         if employee is None:
