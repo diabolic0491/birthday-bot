@@ -13,7 +13,7 @@
 - [ ] Принятие зависимых PR и публикация релиза
 - [ ] Telegram Mini App — согласовано направление Minimalist + комбинированная графика ([ТЗ](MINI_APP_SPEC.md))
   - [x] M0: инвентаризация сервисов, API mapping, wireframes и дизайн-токены
-  - [ ] M1: FastAPI, Telegram auth/session, профиль и пожелания API
+  - [x] M1: FastAPI, Telegram auth/session, профиль и пожелания API
   - [ ] M2: React shell, employee onboarding, пожелания, профиль, темы
   - [ ] M3: staff главная, сотрудники, карточки, приглашения
   - [ ] M4: календарь, события, настройки, доступ, Excel, журнал, интеграция бота
@@ -254,3 +254,7 @@ PR #9 объединён в develop (2737f6d). Владелец сообщил �
 
 ## Mini App M0
 Инвентаризация и адаптации: MINI_APP_AUDIT.md; wireframes всех E/S экранов и токены добавлены. Сервисы переиспользуются; неподдерживаемое описание события не вводится, 3D временно заменяется собственным нейтральным вектором. M1–M5 ещё не выполнены.
+
+
+## Mini App M1
+Реализованы отдельный FastAPI factory, HMAC initData, 30-минутные opaque sessions, access epoch, ограниченный replay/rate limit и UUID идемпотентность. API профиля и пожеланий использует старые сервисы с отдельными DTO, версиями и проверкой владельца. Секреты не сохраняются в replay. Миграция 0009 additive, API не делает bootstrap/polling/scheduler. Проверки: 23 API/миграционных, полный прогон 532 passed с backup/restore на отдельной PostgreSQL. M2–M5 в работе, ручной Telegram не проверен.

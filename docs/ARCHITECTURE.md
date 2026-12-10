@@ -387,3 +387,7 @@ lock по bot ID на время polling/scheduler. Ограничение от�
 ## Планируемый Telegram Mini App
 
 Владелец согласовал минималистичный веб-интерфейс с комбинированной графикой. Архитектурный контракт и экраны — [MINI_APP_SPEC.md](MINI_APP_SPEC.md). React/TypeScript/Vite → HTTPS proxy → FastAPI → существующие services/repositories → PostgreSQL 16. Один origin, серверная проверка Telegram initData и актуальных прав, отдельные DTO по ролям. Bot остаётся единственным polling/scheduler. API не запускает уведомления. Сборы и группы по-прежнему отключены, employee только собственные данные. Compose profile miniapp, dev HTTPS только отдельный тестовый бот/БД. Это план, не реализованная архитектура.
+
+
+## Mini App M1
+FastAPI adapter в app/api с function-scoped transaction dependency: commit до отправки ответа. Обособленные DTO не отдают ORM, employee только собственная проекция. app/services/miniapp.py объединяет транспортно-независимые проекции старых сервисов. HMAC WebAppData, opaque hash-only sessions, epoch отзывов, bounded replay/rate buckets и UUID request records добавлены миграцией 0009. API не запускает уведомления; вызов ProfileService только пересчитывает намерения существующим planner.

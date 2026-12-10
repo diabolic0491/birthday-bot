@@ -75,6 +75,7 @@ class EmployeeService:
         if telegram_id is None:
             if current is not None:
                 await self._protect_admin(current)
+                current.access_epoch += 1
                 current.employee_id, current.is_active = None, False
                 from app.repositories.notifications import NotificationRepository
                 await self.session.flush()
@@ -90,6 +91,7 @@ class EmployeeService:
             raise InvalidAction
         if not employee.is_active:
             await self._protect_admin(target)
+        target.access_epoch += 1
         target.employee_id = employee.id
         from app.services.collection_privacy import bind_beneficiary_identity
         await bind_beneficiary_identity(self.session, employee.id, target.id)
@@ -155,6 +157,8 @@ class EmployeeService:
         if employee.is_active and not active:
             await self._protect_admin(user)
         if employee.is_active != active:
+            if user is not None:
+                user.access_epoch += 1
             employee.is_active = active
             employee.version += 1
             audit(self.session, actor.id, 'employee', employee.id, 'restored' if active else 'archived')

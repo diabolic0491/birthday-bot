@@ -165,3 +165,5 @@ Telegram подменён. Без BACKUP_TEST_CONTAINER этот сценари�
 ## Mini App — разработка
 Согласованное ТЗ: docs/MINI_APP_SPEC.md, аудит M0: docs/MINI_APP_AUDIT.md.
 Чат остаётся основным работающим интерфейсом до завершения и приёмки Mini App.
+
+M1: отдельный API запускается `uvicorn app.api.main:application --factory --host 127.0.0.1 --port 8001 --no-access-log` после Alembic upgrade head. Использовать отдельную тестовую конфигурацию БД и токен. API не запускает scheduler и не регистрирует неизвестных. MINIAPP_ENABLED по умолчанию false. Полная инструкция Compose/HTTPS будет добавлена в M5.

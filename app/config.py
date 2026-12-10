@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     postgres_db: str = 'birthday'
     postgres_host: str = 'db'
     postgres_port: int = 5432
+    miniapp_enabled: bool = False
+    miniapp_url: str = ''
+    miniapp_session_minutes: int = Field(default=30, ge=1, le=30)
+    miniapp_display_name: str = 'Промасинжиниринг'
+    miniapp_bot_username: str = ''
     timezone: str = 'Europe/Minsk'
 
     @property

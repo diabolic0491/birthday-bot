@@ -47,7 +47,7 @@ class EmployeeRepository:
     async def delete(self, employee, now):
         # Preserve accounts/history, but never let detaching a card restore access.
         await self.session.execute(update(User).where(User.employee_id == employee.id)
-                                   .values(employee_id=None, is_active=False))
+                                   .values(employee_id=None, is_active=False, access_epoch=User.access_epoch + 1))
         await self.session.execute(update(Invitation).where(
             Invitation.employee_id == employee.id, Invitation.used_at.is_(None),
             Invitation.revoked_at.is_(None),

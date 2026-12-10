@@ -70,6 +70,7 @@ class User(Base):
     )
     role: Mapped[Role] = mapped_column(role_column())
     is_active: Mapped[bool] = mapped_column(Boolean, server_default='true')
+    access_epoch: Mapped[int] = mapped_column(Integer, server_default='1')
     is_bootstrap: Mapped[bool] = mapped_column(Boolean, server_default='false')
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -152,6 +153,7 @@ class CorporateEvent(Base):
         CheckConstraint("jsonb_typeof(days) = 'array' AND days <@ '[0, 1, 3, 7]'::jsonb", name='event_days'),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, server_default='1')
     title: Mapped[str] = mapped_column(String(160))
     starts_on: Mapped[date] = mapped_column(Date)
     starts_at: Mapped[time | None] = mapped_column(Time)
@@ -301,3 +303,38 @@ class EmployeeImport(Base):
     payload: Mapped[list[dict]] = mapped_column(JSONB)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApiSession(Base):
+    __tablename__ = 'api_sessions'
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    access_epoch: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApiRequest(Base):
+    __tablename__ = 'api_requests'
+    __table_args__ = (UniqueConstraint('actor_id', 'operation', 'key', name='api_request_key'),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'))
+    operation: Mapped[str] = mapped_column(String(120))
+    key: Mapped[str] = mapped_column(String(36))
+    payload_digest: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ApiRateBucket(Base):
+    __tablename__ = 'api_rate_buckets'
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, server_default='1')
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ApiLaunch(Base):
+    __tablename__ = 'api_launches'
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, server_default='1')
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
