@@ -124,3 +124,7 @@ async def delete_wish(identifier: int, ctx: Ctx, revision: str = Query(max_lengt
         await ctx.service.wishes.delete(ctx.actor.telegram_id, identifier, private=True)
         return {'ok': True}
     return await ctx.once({'revision': revision}, action)
+
+
+from app.api.staff import router as staff_router
+router.include_router(staff_router)

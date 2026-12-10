@@ -262,3 +262,6 @@ PR #9 объединён в develop (2737f6d). Владелец сообщил �
 
 ## Mini App M2
 Реализован employee vertical E01–E05: React/TS/Vite, темы и typed Telegram bridge, own профиль/предпросмотр и пожелания с optional URL/Decimal, версии и UUID Save. Доступ защищён настоящим API, тестовый bridge только в runner. 14 API tests, 5 Vitest, 4 Playwright прошли; typecheck/lint/build успешны, 10 снимков light/dark. Node 22.22.1, npm 10.9.4, TypeScript 5.9.3 выбраны по совместимости peer/engine без force. Ссылки/необязательная цена не обязательны, production bundle без mock login/data. M3–M5 и ручная приёмка не завершены.
+
+## Mini App M3
+Staff S01–S06: главная, ближайшие даты/месяц, поиск/архив сотрудников, карточка и пожелания, редактор с предпросмотром, приглашение и связь аккаунта. Права проверяются перед replay; secret-токены не сохраняются в replay. 22 API tests, typecheck/lint и 6 браузерных сценариев прошли; E01–E05/S01–S06 сняты в обеих темах. M4/M5 и ручная приёмка остаются открытыми.

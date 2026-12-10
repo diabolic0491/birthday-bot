@@ -41,6 +41,7 @@ class EmployeeOutput(OwnProfile):
     hired_on: str | None
     comment: str | None
     is_active: bool
+    hired_display: str | None = None
 
 
 class ProfileWrite(Input):

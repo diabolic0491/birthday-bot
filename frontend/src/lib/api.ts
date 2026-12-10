@@ -2,7 +2,7 @@ import type {components} from './schema'
 export type Me=components['schemas']['MeOutput']
 export type Profile=components['schemas']['OwnProfile']
 export type Wish=components['schemas']['WishOutput']
-export type Employee=Profile & {patronymic:string|null;department:string|null;position:string|null;hired_on:string|null;comment:string|null;is_active:boolean}
+export type Employee=components['schemas']['EmployeeDetail']
 let token:string|undefined
 export function setToken(value?:string){token=value}
 export class ApiError extends Error{status:number;code:string;fields:Record<string,string>;constructor(status:number,data:{message?:string;code?:string;field_errors?:Record<string,string>}){super(data.message||'Не удалось выполнить запрос.');this.status=status;this.code=data.code||'unavailable';this.fields=data.field_errors||{}}}

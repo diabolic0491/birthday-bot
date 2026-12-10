@@ -57,3 +57,5 @@ user выполняются после constant-time HMAC; launch group/channel 
 Vite совместим с локальным Node 22.22.1 (требование 22.12+ проверено в vite.dev/guide).
 
 M0 завершает аудит/контракт; API, frontend и визуальная проверка относятся к M1–M5.
+
+M3: web-адаптеры используют EmployeeService, WishlistService, AccessService и CalendarService. Даты выбранного месяца показывают выбранное наступление, а не следующий год. Archive/link возвращают минимальный результат после self-revoke, затем следующий запрос завершает сессию. Интерфейс не выводит служебные ID в обычных списках. Снимки синтетического теста — artifacts/miniapp (не production-данные).

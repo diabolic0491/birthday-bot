@@ -34,8 +34,11 @@ class MiniAppService:
         return await self.access.require(self.actor.telegram_id, private=True, roles=roles)
 
     async def today(self):
+        if hasattr(self, '_today'):
+            return self._today
         settings = await self.reminders.repo.settings()
-        return (await self.employees.access_repo.now()).astimezone(ZoneInfo(settings.timezone)).date(), settings.leap_policy
+        self._today = (await self.employees.access_repo.now()).astimezone(ZoneInfo(settings.timezone)).date(), settings.leap_policy
+        return self._today
 
     async def dates(self, person):
         today, policy = await self.today()
@@ -52,6 +55,7 @@ class MiniAppService:
         fields = ('id', 'version', 'first_name', 'last_name', 'birth_day', 'birth_month', 'birth_year',
                   'patronymic', 'department', 'position', 'hired_on', 'comment', 'is_active')
         data = {k: getattr(person, k) for k in fields}
+        data['hired_display'] = format_date(person.hired_on) if person.hired_on else None
         if data['hired_on']:
             data['hired_on'] = data['hired_on'].isoformat()
         return data | await self.dates(data)
@@ -88,13 +92,13 @@ class MiniAppService:
         today, policy = await self.today()
         start, end, total, entries = await CalendarService(self.session).view(self.actor.telegram_id, private=True,
             mode='upcoming' if mode == 'upcoming' else 'month', day=day or today, kind='birthdays', page=page+1)
-        return {'items': [await self.employee(e.employee_id) for e in entries], 'page': page,
+        return {'items': [(await self.employee(e.employee_id)) | dict(next_birthday=e.day.isoformat(),display_date=format_date(e.day),weekday_ru=WEEKDAYS[e.day.weekday()],days_until=(e.day-today).days) for e in entries], 'page': page,
                 'has_more': total > (page+1)*5, 'start': start.isoformat(), 'end': end.isoformat()}
 
-    async def users(self, page, query='', staff=False):
+    async def users(self, page, query='', staff=False, unlinked=False):
         await self.require(STAFF if staff else {Role.ADMIN})
         from app.repositories.dialog_choices import DialogChoiceRepository
-        rows = await DialogChoiceRepository(self.session).users(query, page, staff=staff)
+        rows = await DialogChoiceRepository(self.session).users(query, page, staff=staff, unlinked=unlinked)
         output = []
         for user, person in rows:
             if staff:

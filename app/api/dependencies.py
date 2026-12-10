@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import cached_property
 from fastapi import Request
 from app.api.auth import authenticate, rate_limit
 from app.api.idempotency import once
@@ -13,7 +14,7 @@ class Context:
     login: object
     request: Request
 
-    @property
+    @cached_property
     def service(self):
         return MiniAppService(self.session, self.actor)
 

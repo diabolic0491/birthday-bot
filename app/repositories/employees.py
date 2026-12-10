@@ -31,6 +31,14 @@ class EmployeeRepository:
         )
         return list(rows), total
 
+    async def invitable(self, query, page):
+        filters=[Employee.is_active.is_(True), ~select(User.id).where(User.employee_id==Employee.id).exists()]
+        for term in query.split():
+            filters.append(or_(Employee.first_name.icontains(term,autoescape=True), Employee.last_name.icontains(term,autoescape=True)))
+        total=await self.session.scalar(select(func.count()).select_from(Employee).where(*filters))
+        rows=list(await self.session.scalars(select(Employee).where(*filters).order_by(Employee.last_name,Employee.first_name,Employee.id).offset(page*8).limit(8)))
+        return rows,total
+
     async def add(self, employee):
         self.session.add(employee)
         await self.session.flush()
