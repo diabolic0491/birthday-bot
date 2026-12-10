@@ -15,12 +15,12 @@ class EmployeeForm:
     fields = (
         Field('last_name', 'Фамилия', 'Введите фамилию. Например, Примеров.'),
         Field('first_name', 'Имя', 'Введите имя. Например, Тест.'),
-        Field('patronymic', 'Отчество', 'Введите отчество или пропустите.', True),
-        Field('birthday', 'День рождения', 'Введите день рождения ДД.ММ или ДД.ММ.ГГГГ. Например, 29.02.', False),
-        Field('department', 'Отдел', 'Введите название отдела или пропустите.', True),
-        Field('position', 'Должность', 'Введите должность или пропустите.', True),
-        Field('hired_on', 'Дата приёма', 'Введите дату приёма ДД.ММ.ГГГГ или пропустите.', True),
-        Field('comment', 'Комментарий', 'Введите комментарий или пропустите.', True),
+        Field('patronymic', 'Отчество', 'Введите отчество или пропустите.', optional=True),
+        Field('birthday', 'День рождения', 'Введите день рождения ДД.ММ или ДД.ММ.ГГГГ. Например, 29.02.'),
+        Field('department', 'Отдел', 'Введите название отдела или пропустите.', optional=True),
+        Field('position', 'Должность', 'Введите должность или пропустите.', optional=True),
+        Field('hired_on', 'Дата приёма', 'Введите дату приёма ДД.ММ.ГГГГ или пропустите.', optional=True),
+        Field('comment', 'Комментарий', 'Введите комментарий или пропустите.', optional=True),
     )
 
     async def authorize(self, session, actor_id, private, draft=None):
@@ -112,7 +112,7 @@ class EmployeeEditForm(EmployeeForm):
 
 class EmployeeLinkForm:
     title = 'Привязка аккаунта'
-    fields = (Field('telegram_id', 'Аккаунт', 'Выберите зарегистрированного пользователя.', True, True, False, True),)
+    fields = (Field('telegram_id', 'Аккаунт', 'Выберите зарегистрированного пользователя или отвяжите текущего.', choices=True, searchable=True),)
 
     async def authorize(self, session, actor_id, private, draft=None):
         await EmployeeService(session)._authorize(actor_id, private, admin=True)
@@ -126,13 +126,17 @@ class EmployeeLinkForm:
 
     async def options(self, session, actor_id, draft, field):
         from app.dialogs.selections import users
-        return await users(session, actor_id, draft, unlinked=True)
+        return [('unlink', 'Отвязать текущий аккаунт')] + await users(session, actor_id, draft, unlinked=True)
 
     async def validate(self, session, draft, field, value):
-        return {'telegram_id': int(value) if value is not None else None}
+        return {'telegram_id': int(value) if value not in (None, 'unlink') else None}
 
     async def preview(self, session, draft):
-        return 'Привязать выбранный аккаунт к карточке?' if draft['values'].get('telegram_id') else 'Отвязать аккаунт? Его доступ будет отключён.'
+        person = await EmployeeService(session).get(draft['actor_id'], draft['target'], private=True)
+        title = f'{person.last_name} {person.first_name}\n'
+        if draft['values'].get('telegram_id'):
+            return title + f'Привязать аккаунт Telegram {draft["values"]["telegram_id"]}?'
+        return title + 'Отвязать аккаунт? Его доступ будет отключён.'
 
     async def save(self, session, actor_id, draft):
         service = EmployeeService(session)
