@@ -26,7 +26,9 @@ async def main():
         from app.instance import bot_instance
         from aiogram.utils.token import extract_bot_id
         async with bot_instance(engine, extract_bot_id(settings.bot_token.get_secret_value())), Bot(settings.bot_token.get_secret_value()) as bot:
-            dispatcher.include_router(build_router(sessions, (await bot.get_me()).username))
+            from app.miniapp import configure_menu, launch_url
+            await configure_menu(bot, settings)
+            dispatcher.include_router(build_router(sessions, (await bot.get_me()).username, launch_url(settings)))
             scheduler = NotificationScheduler(sessions, bot)
             scheduler.start()
             try:

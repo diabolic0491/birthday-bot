@@ -4,6 +4,7 @@ import os
 import uuid
 from datetime import timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config
@@ -45,7 +46,7 @@ async def main():
             for actor,role in [(10002,Role.EMPLOYEE),(10003,Role.EMPLOYEE),(10004,Role.MANAGER),(10005,Role.EMPLOYEE)]:
                 _,token=await access.create_invitation(10001,role,private=True)
                 await access.redeem(actor,token,private=True)
-            today=(await repo.now()).date()
+            today=(await repo.now()).astimezone(ZoneInfo('Europe/Minsk')).date()
             employee=await EmployeeService(session).create(10001,{'first_name':'Анна','last_name':'Примерова','birth_day':today.day,'birth_month':today.month,'telegram_id':10003},private=True)
             await WishlistService(session).create(10003,{'title':'Наушники или сертификат в книжный','estimated_cost':'150'},private=True)
             await EmployeeService(session).create(10001,{'first_name':'Алексей','last_name':'Модельный','birth_day':15,'birth_month':6,'telegram_id':10001},private=True)
@@ -54,6 +55,9 @@ async def main():
             await ReminderService(session).started(10004,private=True)
             await ReminderService(session).assign(10001,10004,True,private=True)
             await CalendarService(session).save(10001,{'title':'Встреча команды','starts_on':today+timedelta(days=2),'location':'Офис','days':[1,0]},private=True)
+        from app.excel import HEADERS, workbook_bytes
+        Path('artifacts').mkdir(exist_ok=True)
+        Path('artifacts/e2e-import.xlsx').write_bytes(workbook_bytes(HEADERS,[['Тестовая','Табличная',None,15,6]]))
         settings=Settings(_env_file=None,bot_token='123456:synthetic_test_token',postgres_password='synthetic',miniapp_enabled=True,miniapp_url=os.environ.get('MINIAPP_TEST_ORIGIN','http://127.0.0.1:18792'),miniapp_bot_username='synthetic_test_bot')
         server=uvicorn.Server(uvicorn.Config(create_app(settings,sessions),host='127.0.0.1',port=int(os.environ.get('MINIAPP_TEST_PORT','18793')),access_log=False,log_level='warning'))
         await server.serve()

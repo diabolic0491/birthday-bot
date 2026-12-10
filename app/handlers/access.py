@@ -29,7 +29,7 @@ HELP = (
 ROLE_LABELS = {Role.ADMIN: 'администратор', Role.MANAGER: 'менеджер', Role.EMPLOYEE: 'сотрудник'}
 
 
-def build_router(sessions, bot_username: str):
+def build_router(sessions, bot_username: str, miniapp_url=None):
     router = Router(name='access')
 
     async def execute(event, action, roles=None):
@@ -38,7 +38,7 @@ def build_router(sessions, bot_username: str):
     async def menu(service, actor_id, private):
         user = await service.require(actor_id, private=private)
         from app.dialogs.overview import menu_text
-        return await menu_text(service.repo.session, user.role), main_menu(user.role)
+        return await menu_text(service.repo.session, user.role), main_menu(user.role, miniapp_url)
 
     @router.message(CommandStart())
     async def start(message: Message, command: CommandObject, state):

@@ -6,7 +6,7 @@ from app.api.auth import exchange, digest, rate_limit, verify_init_data
 from app.api.dependencies import Context, context
 from app.api.errors import ApiError, conflict
 from app.api.schemas import (Launch, SessionOutput, MeOutput, OwnProfile, ProfileWrite, ProfilePatch,
-    Page, WishOutput, WishWrite, WishPatch, ErrorOutput)
+    Page, WishOutput, WishWrite, WishPatch, ErrorOutput, DateOutput)
 from app.dates import format_date
 from app.models import Role, RecipientChat
 from app.repositories.access import AccessRepository
@@ -128,3 +128,19 @@ async def delete_wish(identifier: int, ctx: Ctx, revision: str = Query(max_lengt
 
 from app.api.staff import router as staff_router
 router.include_router(staff_router)
+
+from app.api.modules import router as modules_router
+router.include_router(modules_router)
+
+from pydantic import BaseModel
+class PublicConfig(BaseModel):
+    bot_username: str
+
+@router.get('/config',response_model=PublicConfig)
+async def public_config(request: Request):
+    return {'bot_username':request.app.state.settings.miniapp_bot_username}
+
+@router.post('/me/profile/preview',response_model=DateOutput)
+async def profile_preview(data: ProfileWrite,ctx: Ctx):
+    values=ctx.service.employees._validate(data.model_dump(exclude={'version'}))
+    return await ctx.service.dates(values)
