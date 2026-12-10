@@ -19,14 +19,14 @@ async def call(db, method, *args, **kwargs):
 async def test_events_crud_visibility_and_cancel(db):
     await register(db, 10002, Role.EMPLOYEE)
     identifier = await call(db, 'save', 10001, {'title': 'Тестовая встреча', 'starts_on': date(2027, 1, 1)})
-    rows = await call(db, 'view', 10002, day=date(2027, 1, 1))
+    rows = await call(db, 'view', 10001, day=date(2027, 1, 1))
     assert rows[2] == 1
     with pytest.raises(AccessDenied):
         await call(db, 'save', 10002, {'title': 'Подмена'}, identifier=identifier)
     await call(db, 'save', 10001, {'title': 'Изменено'}, identifier=identifier)
-    assert (await call(db, 'view', 10002, day=date(2027, 1, 1)))[3][0].title == 'Изменено'
+    assert (await call(db, 'view', 10001, day=date(2027, 1, 1)))[3][0].title == 'Изменено'
     await call(db, 'cancel', 10001, identifier)
-    assert (await call(db, 'view', 10002, day=date(2027, 1, 1)))[2] == 0
+    assert (await call(db, 'view', 10001, day=date(2027, 1, 1)))[2] == 0
 
 
 async def test_event_cancel_suppresses_durable_intent(db):
@@ -55,13 +55,19 @@ async def test_annual_leap_summary_and_dedup(db):
 
 
 async def test_recipient_filter(db):
-    await register(db, 10002, Role.EMPLOYEE)
-    recipient = await db.reminders('started', 10002, private=True)
-    await register(db, 10003, Role.EMPLOYEE)
+    from app.services.access import InvalidAction
+    await register(db, 10002, Role.MANAGER)
+    await db.reminders('started', 10002, private=True)
+    recipient = await db.reminders('assign', 10001, 10002, True, private=True)
     await call(db, 'save', 10001, {'title': 'Закрытая встреча', 'starts_on': date(2027, 1, 1),
                                   'recipients': [recipient.id]})
     assert (await call(db, 'view', 10002, day=date(2027, 1, 1)))[2] == 1
-    assert (await call(db, 'view', 10003, day=date(2027, 1, 1)))[2] == 0
+    await db.call('change_user', 10001, 10002, role=Role.EMPLOYEE, private=True)
+    with pytest.raises(AccessDenied):
+        await call(db, 'view', 10002, day=date(2027, 1, 1))
+    with pytest.raises(InvalidAction):
+        await call(db, 'save', 10001, {'title': 'Подмена', 'starts_on': date(2027, 1, 1), 'recipients': [recipient.id]})
+
 
 
 @pytest.mark.parametrize('text', ['/calendar', '/upcoming', '/summary 01.2027', '/event_add название=Тест'])

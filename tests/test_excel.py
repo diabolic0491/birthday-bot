@@ -128,7 +128,7 @@ async def test_invalid_row_blocks_entire_import_and_telegram_permissions(db):
 async def test_all_export_types_and_dates(db):
     _, _, _, token = await call(db, 'preview', 10001, content())
     await call(db, 'confirm', 10001, token)
-    for kind in ('employees', 'events', 'collections', 'calendar'):
+    for kind in ('employees', 'events', 'calendar'):
         data = await call(db, 'export', 10001, kind, month=date(2027, 2, 1))
         sheet = load_workbook(BytesIO(data)).active
         assert sheet.max_row >= 1
@@ -149,8 +149,8 @@ async def test_export_denies_manager_and_birthday_admin(db):
     await db.call('change_user', 10001, birthday_id, role=Role.ADMIN, private=True)
     with pytest.raises(AccessDenied):
         await call(db, 'export', birthday_id, 'report', collection_id=identifier)
-    data = await call(db, 'export', birthday_id, 'collections')
-    assert load_workbook(BytesIO(data)).active.max_row == 1
+    with pytest.raises(AccessDenied):
+        await call(db, 'export', birthday_id, 'collections')
     await register(db, 10999, Role.MANAGER)
     with pytest.raises(AccessDenied):
         await call(db, 'export', 10999, 'employees')
@@ -172,17 +172,16 @@ async def test_template_and_callback_handler(db, telegram):
     assert 'Добавлено сотрудников: 1' in sent_methods(bot)[-1].text
 
 
-async def test_report_individual_values_only_for_responsible(db):
+async def test_retired_financial_exports_preserve_individual_history(db):
     from tests.test_collections import setup
     identifier, _, _, participant = await setup(db)
-    await db.collections('record', 10001, identifier, participant.id, '17.35', 'payment', 'excel-test', private=True)
-    data = await call(db, 'export', 10001, 'report', collection_id=identifier)
-    assert 'Участник' in str(list(load_workbook(BytesIO(data)).active.values))
+    await db.historical_collections('record', 10001, identifier, participant.id, '17.35', 'payment', 'excel-test', private=True)
     await register(db, 10004, Role.ADMIN)
-    data = await call(db, 'export', 10004, 'report', collection_id=identifier)
-    sheet = load_workbook(BytesIO(data)).active
-    assert sheet.max_row == 2  # header and aggregate, with no participant identities
-    assert 'Участник' not in str(list(sheet.values))
+    for actor in (10001, 10004):
+        with pytest.raises(AccessDenied):
+            await call(db, 'export', actor, 'report', collection_id=identifier)
+    assert str((await db.historical_collections('report', 10001, identifier, private=True))['total']) == '17.35'
+
 
 
 async def test_upload_normal_entrypoint_and_no_download_for_group(db, telegram, monkeypatch):
@@ -215,7 +214,7 @@ async def test_upload_normal_entrypoint_and_no_download_for_group(db, telegram, 
 async def test_invalid_export_and_stale_group_callbacks(telegram):
     bot, dispatcher = telegram
     await dispatcher.feed_update(bot, message_update(text='/excel_export report -1'))
-    assert 'Действие недоступно' in sent_methods(bot)[-1].text
+    assert 'Этот раздел больше недоступен' in sent_methods(bot)[-1].text
     await dispatcher.feed_update(bot, callback_update(data='excel:confirm:' + 'a' * 24, private=False))
     assert 'Доступ запрещён' in sent_methods(bot)[-1].text
 

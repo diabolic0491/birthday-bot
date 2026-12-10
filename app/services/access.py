@@ -12,6 +12,10 @@ class AccessDenied(Exception):
     pass
 
 
+class SectionUnavailable(AccessDenied):
+    pass
+
+
 class InvalidInvitation(Exception):
     pass
 
@@ -70,6 +74,16 @@ class AccessService:
             invitation.revoked_at = await self.repo.now()
             audit(self.repo.session, actor.id, 'invitation', invitation.id, 'revoked')
         await self.repo.session.flush()
+
+    async def enter_start(self, telegram_id, token=None, *, private):
+        if not private or telegram_id <= 0:
+            raise AccessDenied
+        await self.repo.lock_changes()
+        if await self.repo.user(telegram_id) is not None:
+            return await self.require(telegram_id, private=private)
+        if not token:
+            raise InvalidInvitation
+        return await self.redeem(telegram_id, token, private=private)
 
     async def redeem(self, telegram_id: int, token: str, *, private: bool):
         if not private or telegram_id <= 0:
@@ -134,3 +148,5 @@ class AccessService:
         audit(self.repo.session, actor.id, 'user', target.id, 'access_changed',
               {'role': target.role.value, 'active': target.is_active})
         await self.repo.session.flush()
+        from app.repositories.notifications import NotificationRepository
+        await NotificationRepository(self.repo.session).suppress_forbidden()

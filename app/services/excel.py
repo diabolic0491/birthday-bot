@@ -138,6 +138,9 @@ class ExcelService:
 
     async def export(self, actor_id, kind, *, private, month=None, collection_id=None):
         actor = await self.authorize(actor_id, private, export=True, write=True)
+        if kind in {'collections', 'report'}:
+            from app.services.access import SectionUnavailable
+            raise SectionUnavailable
         settings = await ReminderService(self.session).repo.settings()
         today = (await self.employees.access_repo.now()).astimezone(ZoneInfo(settings.timezone)).date()
         if kind == 'report' and (type(collection_id) is not int or not 0 < collection_id < 2**31):

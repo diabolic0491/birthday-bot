@@ -76,6 +76,9 @@ class EmployeeService:
             if current is not None:
                 await self._protect_admin(current)
                 current.employee_id, current.is_active = None, False
+                from app.repositories.notifications import NotificationRepository
+                await self.session.flush()
+                await NotificationRepository(self.session).suppress_forbidden()
             return
         if type(telegram_id) is not int or not 0 < telegram_id <= 2**63 - 1:
             raise InvalidAction
@@ -156,6 +159,8 @@ class EmployeeService:
             employee.version += 1
             audit(self.session, actor.id, 'employee', employee.id, 'restored' if active else 'archived')
         await self.session.flush()
+        from app.repositories.notifications import NotificationRepository
+        await NotificationRepository(self.session).suppress_forbidden()
         return employee
 
     async def request_delete(self, actor_id, employee_id, *, private):
@@ -199,3 +204,6 @@ class EmployeeService:
         await self._protect_admin(await self.access_repo.employee_user(employee.id))
         await self.repo.delete(employee, await self.access_repo.now())
         audit(self.session, actor.id, 'employee', employee.id, 'deleted')
+        from app.repositories.notifications import NotificationRepository
+        await self.session.flush()
+        await NotificationRepository(self.session).suppress_forbidden()

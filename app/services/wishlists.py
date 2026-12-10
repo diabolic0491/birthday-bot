@@ -1,5 +1,7 @@
 import re
 
+from sqlalchemy import select
+
 from pydantic import HttpUrl, TypeAdapter, ValidationError
 
 from app.models import Role, WishlistItem
@@ -22,7 +24,7 @@ def wishlist_values(data, existing=None):
     values.update(data)
     title = values.get('title')
     if (not isinstance(title, str) or not 1 <= len(title.strip()) <= 200
-            or any(ord(char) < 32 or ord(char) == 127 for char in title)):
+            or any((ord(char) < 32 and char != '\n') or ord(char) == 127 for char in title)):
         raise InvalidAction
     values['title'] = title.strip()
     url = values.get('url')
@@ -73,7 +75,7 @@ class WishlistService:
         employee = await self.access_repo.employee(employee_id)
         if employee is None or not employee.is_active:
             raise AccessDenied
-        if write and actor.employee_id != employee_id and actor.role not in STAFF:
+        if actor.employee_id != employee_id and actor.role not in STAFF:
             raise AccessDenied
         return employee
 
@@ -81,7 +83,9 @@ class WishlistService:
         return {key: getattr(item, key) for key in ('id', 'employee_id', 'title', 'url', 'estimated_cost', 'currency')}
 
     async def directory(self, actor_id, *, private, query='', page=0):
-        await self._authorize(actor_id, private)
+        actor = await self._authorize(actor_id, private)
+        if actor.role not in STAFF:
+            raise AccessDenied
         self._page(page)
         if not isinstance(query, str) or len(query) > 100:
             raise InvalidAction
@@ -112,12 +116,20 @@ class WishlistService:
         return self._projection(item) | {'name': f'{employee.last_name} {employee.first_name}',
                                         'can_edit': actor.employee_id == employee.id or actor.role in STAFF}
 
-    async def create(self, actor_id, data, *, private, employee_id=None):
+    async def create(self, actor_id, data, *, private, employee_id=None, request_key=None):
         actor = await self._authorize(actor_id, private, True)
         employee_id = actor.employee_id if employee_id is None else employee_id
         employee = await self._target(actor, employee_id, write=True)
         values = wishlist_values(data)
-        item = WishlistItem(employee_id=employee.id, **values)
+        if request_key is not None:
+            if not isinstance(request_key, str) or not re.fullmatch(r'[0-9]+:[0-9]+:[0-9]+', request_key) or len(request_key) > 100:
+                raise InvalidAction
+            previous = await self.session.scalar(select(WishlistItem).where(WishlistItem.request_key == request_key))
+            if previous is not None:
+                if previous.employee_id != employee.id:
+                    raise AccessDenied
+                return previous.id
+        item = WishlistItem(employee_id=employee.id, request_key=request_key, **values)
         self.session.add(item)
         employee.version += 1
         await self.session.flush()

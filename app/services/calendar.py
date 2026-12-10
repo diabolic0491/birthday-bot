@@ -31,11 +31,12 @@ class Entry:
     day: date
     title: str
     event_id: int | None = None
+    employee_id: int | None = None
     starts_at: time | None = None
     location: str | None = None
 
     def line(self):
-        label = f'Событие №{self.event_id}' if self.event_id else 'День рождения'
+        label = 'Событие' if self.event_id else 'День рождения'
         clock = f' {self.starts_at:%H:%M}' if self.starts_at else ''
         place = f' · {self.location}' if self.location else ''
         return f'{format_date(self.day)}{clock} — {label}: {self.title}{place}'
@@ -142,11 +143,11 @@ class CalendarService:
                 for year in range(start.year, end.year + 1):
                     day = next_birthday(person.birth_day, person.birth_month, date(year, 1, 1), policy)
                     if start <= day <= end:
-                        rows.append(Entry(day, f'{person.last_name} {person.first_name}'))
+                        rows.append(Entry(day, f'{person.last_name} {person.first_name}', employee_id=person.id))
         if kind != 'birthdays':
             for event in await self.repo.scheduled(start, end, recipient_id=recipient_id, staff=staff):
                 for day in occurrences(event, start, end, policy):
-                    rows.append(Entry(day, event.title, event.id, event.starts_at, event.location))
+                    rows.append(Entry(day, event.title, event_id=event.id, starts_at=event.starts_at, location=event.location))
         return sorted(rows, key=lambda row: (row.day, row.starts_at or time.min, row.title, row.event_id or 0))
 
     async def view(self, actor_id, *, private, mode='month', day=None, kind='all', page=1):

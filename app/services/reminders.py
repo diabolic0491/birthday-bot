@@ -1,13 +1,13 @@
 from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 
-from app.models import Collection, NonworkingDay, NotificationLog, RecipientChat, Role, User
-from app.repositories.collections import visible_collection, audit
+from app.models import NonworkingDay, NotificationLog, RecipientChat, Role
+from app.repositories.collections import audit
 from app.repositories.access import AccessRepository
 from app.repositories.notifications import NotificationRepository
-from app.services.access import AccessDenied, AccessService, InvalidAction
+from app.services.access import AccessService, InvalidAction
 
 
 class ReminderService:
@@ -20,19 +20,22 @@ class ReminderService:
     async def authorize(self, actor_id, private, *, admin=False, write=False):
         if write:
             await self.access_repo.lock_changes()
-        return await self.access.require(actor_id, private=private, roles={Role.ADMIN} if admin else None)
+        return await self.access.require(actor_id, private=private, roles={Role.ADMIN} if admin else {Role.ADMIN, Role.MANAGER})
 
     async def started(self, actor_id, *, private):
-        user = await self.authorize(actor_id, private, write=True)
+        await self.access_repo.lock_changes()
+        user = await self.access.require(actor_id, private=private)
         if user.started_at is None:
             user.started_at = await self.access_repo.now()
         recipient = await self.repo.recipient(actor_id)
-        if recipient is None:
-            recipient = RecipientChat(chat_id=actor_id, kind='private', user_id=user.id, approved_by_id=user.id)
+        if recipient is None and user.is_bootstrap and user.role == Role.ADMIN:
+            recipient = RecipientChat(chat_id=actor_id, kind='private', user_id=user.id,
+                                      approved_by_id=user.id, authorized=True)
             self.session.add(recipient)
             await self.session.flush()
             audit(self.session, user.id, 'recipient', recipient.id, 'started')
         await self.session.flush()
+        await self.repo.suppress_forbidden()
         return recipient
 
     def validate_preferences(self, enabled, days, extra):
@@ -43,7 +46,8 @@ class ReminderService:
     async def personal(self, actor_id, *, private, enabled=None, days=None, extra=True):
         user = await self.authorize(actor_id, private, write=enabled is not None)
         recipient = await self.repo.recipient(actor_id)
-        if user.started_at is None or recipient is None:
+        if (user.started_at is None or recipient is None or not recipient.authorized
+                or await self.session.scalar(self.repo.eligible_ids(enabled=False).where(RecipientChat.id == recipient.id)) is None):
             raise InvalidAction
         if enabled is not None:
             days = recipient.days if days is None else days
@@ -54,18 +58,24 @@ class ReminderService:
         return recipient
 
     async def group(self, actor_id, chat_id, enabled, days, extra, *, private):
+        from app.services.access import SectionUnavailable
+        raise SectionUnavailable
+
+    async def assign(self, actor_id, target_id, enabled, *, private):
         actor = await self.authorize(actor_id, private, admin=True, write=True)
-        if type(chat_id) is not int or not -(2**63) <= chat_id < 0:
+        target = await self.access.require(target_id, private=True, roles={Role.ADMIN, Role.MANAGER})
+        if type(enabled) is not bool or target.started_at is None:
             raise InvalidAction
-        self.validate_preferences(enabled, days, extra)
-        recipient = await self.repo.recipient(chat_id)
+        recipient = await self.repo.recipient(target_id)
         if recipient is None:
-            recipient = RecipientChat(chat_id=chat_id, kind='group', approved_by_id=actor.id)
+            recipient = RecipientChat(chat_id=target_id, kind='private', user_id=target.id,
+                                      approved_by_id=actor.id)
             self.session.add(recipient)
-        recipient.enabled, recipient.days, recipient.extra_workday = enabled, sorted(set(days), reverse=True), extra
+        recipient.authorized = recipient.enabled = enabled
         recipient.approved_by_id = actor.id
         await self.session.flush()
-        audit(self.session, actor.id, 'recipient', recipient.id, 'group_changed')
+        audit(self.session, actor.id, 'recipient', recipient.id, 'assigned', {'enabled': enabled})
+        await self.repo.suppress_forbidden()
         return recipient
 
     async def configure(self, actor_id, *, private, timezone=None, hour=9, minute=0, policy='feb28'):
@@ -113,31 +123,17 @@ class ReminderService:
         ).order_by(NonworkingDay.day).offset(page * 20).limit(20)))
 
     async def journal(self, actor_id, *, private, page=0, recipients=False):
-        actor = await self.authorize(actor_id, private, admin=True)
+        await self.authorize(actor_id, private, admin=True)
         if type(page) is not int or not 0 <= page <= 10000:
             raise InvalidAction
         model = RecipientChat if recipients else NotificationLog
         query = select(model)
         if not recipients:
-            visible = select(Collection.id).where(visible_collection(actor))
-            own_recipient = select(RecipientChat.id).where(RecipientChat.user_id == actor.id)
-            responsible = select(Collection.id).where(Collection.responsible_id == actor.id)
-            query = query.where(or_(NotificationLog.collection_id.is_(None), and_(
-                NotificationLog.collection_id.in_(visible), or_(NotificationLog.collection_id.in_(responsible),
-                                                                NotificationLog.recipient_id.in_(own_recipient)),
-            )))
+            query = query.where(NotificationLog.collection_id.is_(None),
+                                ~NotificationLog.kind.like('collection%'))
         return list(await self.session.scalars(query.order_by(model.id.desc()).offset(page * 10).limit(10)))
 
     async def eligible(self, recipient):
-        if recipient is None or not recipient.enabled:
+        if recipient is None:
             return False
-        user_id = recipient.user_id if recipient.kind == 'private' else recipient.approved_by_id
-        user = await self.session.get(User, user_id, populate_existing=True)
-        if user is None:
-            return False
-        try:
-            await self.access.require(user.telegram_id, private=True,
-                                      roles={Role.ADMIN} if recipient.kind == 'group' else None)
-        except AccessDenied:
-            return False
-        return recipient.kind == 'group' or (user.started_at is not None and recipient.chat_id == user.telegram_id)
+        return await self.repo.is_eligible(recipient.id)

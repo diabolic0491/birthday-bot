@@ -17,7 +17,7 @@ from app.repositories.access import AccessRepository
 from app.repositories.notifications import NotificationRepository
 from app.services.access import AccessDenied, AccessService, InvalidInvitation
 from app.services.calendar import CalendarService
-from app.services.collections import CollectionService
+from app.services.collections import _HistoricalCollectionService as CollectionService
 from app.services.excel import ExcelService
 from app.services.notifications import NotificationPlanner, NotificationWorker
 from app.services.wishlists import WishlistService
@@ -42,13 +42,13 @@ async def test_real_backup_restore_preserves_business_state_and_queue(db, tmp_pa
     parsed = make_url(os.environ['TEST_DATABASE_URL'])
     assert await asyncio.to_thread(tools.source_name) == parsed.database
     identifier, _, _, participant = await setup(db)
-    await db.collections('record', 10001, identifier, participant.id, '7.50', 'payment',
+    await db.historical_collections('record', 10001, identifier, participant.id, '7.50', 'payment',
                          'recovery-payment', private=True)
     await db.wishlists('create', 10002, {'title': 'Синтетическое пожелание'}, private=True)
     await register(db, 10004, Role.MANAGER)
     await db.call('change_user', 10001, 10004, active=False, private=True)
     _, invitation_token = await invite(db)
-    await db.reminders('started', 10003, private=True)
+    recipient = await db.reminders('started', 10001, private=True)
     async with db.sessions.begin() as session:
         now = await AccessRepository(session).now()
         day = now.astimezone(ZoneInfo('Europe/Minsk')).date()
@@ -59,8 +59,11 @@ async def test_real_backup_restore_preserves_business_state_and_queue(db, tmp_pa
             10001, workbook_bytes(HEADERS, [['Тест', 'Восстановленный', None, 2, 3]]), private=True)
         assert not errors
         await NotificationPlanner(session).plan(now)
-        pending = await session.scalar(select(NotificationLog).where(NotificationLog.collection_id == identifier))
-        assert pending is not None
+        pending = NotificationLog(event_key=f'collection:{identifier}', collection_id=identifier,
+            occurrence=day, recipient_id=recipient.id, scheduled_day=day, kind='collection', reasons=['opening'],
+            due_at=now, expires_at=now + timedelta(days=1), next_attempt_at=now)
+        session.add(pending)
+        await session.flush()
         pending.status, pending.attempts = 'sending', 1
         pending.claim_token, pending.lease_until = 'synthetic_claim', now - timedelta(seconds=1)
         pending_id = pending.id
@@ -104,9 +107,12 @@ async def test_real_backup_restore_preserves_business_state_and_queue(db, tmp_pa
         async with sessions.begin() as session:
             assert (await session.get(NotificationLog, sent_id)).status == 'sent'
             claim = await NotificationRepository(session).claim(now + timedelta(minutes=1))
-            assert claim and claim[0] == pending_id
+            assert claim is None
             row = await session.get(NotificationLog, pending_id)
-            assert row.uncertain and row.attempts == 2 and row.claim_token != 'synthetic_claim'
+            assert row.status == 'skipped' and row.uncertain and row.attempts == 1 and row.claim_token is None
+            from app.services.collections import CollectionService as RuntimeCollections
+            with pytest.raises(AccessDenied):
+                await RuntimeCollections(session).report(10001, identifier, private=True)
         sender = Sender()
         worker = NotificationWorker(sessions, sender)
         future = now + timedelta(days=2)

@@ -70,6 +70,7 @@ class User(Base):
     )
     role: Mapped[Role] = mapped_column(role_column())
     is_active: Mapped[bool] = mapped_column(Boolean, server_default='true')
+    is_bootstrap: Mapped[bool] = mapped_column(Boolean, server_default='false')
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -131,6 +132,7 @@ class RecipientChat(Base):
     chat_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     kind: Mapped[str] = mapped_column(String(10))
     user_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'), unique=True)
+    authorized: Mapped[bool] = mapped_column(Boolean, server_default='false')
     approved_by_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default='true')
     days: Mapped[list[int]] = mapped_column(JSONB, server_default='[7, 3, 1, 0]')
@@ -281,6 +283,7 @@ class WishlistItem(Base):
         Index('ix_wishlist_employee', 'employee_id', 'id'),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_key: Mapped[str | None] = mapped_column(String(100), unique=True)
     employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id', ondelete='CASCADE'))
     title: Mapped[str] = mapped_column(String(200))
     url: Mapped[str | None] = mapped_column(String(2048))

@@ -15,7 +15,7 @@ from app.services.reminders import ReminderService
 
 
 STAFF = {Role.ADMIN, Role.MANAGER}
-class CollectionService:
+class _HistoricalCollectionService:
     def __init__(self, session):
         self.session = session
         self.repo = CollectionRepository(session)
@@ -295,3 +295,11 @@ class CollectionService:
         from app.services.collection_notifications import CollectionNotifications
         await CollectionNotifications(self.session).manual(collection, operation_key)
         audit(self.session, actor.id, 'collection', collection.id, 'manual_reminder', {}, collection_id)
+
+
+class CollectionService(_HistoricalCollectionService):
+    """Retired runtime API. Historical implementation is for integrity tests only."""
+
+    async def authorize(self, actor_id, private, *, write=False, staff=False):
+        from app.services.access import SectionUnavailable
+        raise SectionUnavailable

@@ -14,8 +14,8 @@ class NotificationScheduler:
         self.scheduler = AsyncIOScheduler(timezone='UTC')
         self.tasks = set()
 
-    async def send(self, chat_id, text):
-        message = await self.bot.send_message(chat_id, text)
+    async def send(self, chat_id, text, reply_markup=None):
+        message = await self.bot.send_message(chat_id, text, reply_markup=reply_markup)
         return message.message_id
 
     async def tick(self):

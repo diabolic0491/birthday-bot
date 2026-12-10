@@ -30,6 +30,7 @@ class NotificationPlanner:
         from app.repositories.excel import ExcelRepository
         await ExcelRepository(self.session).cleanup(now)
         service = ReminderService(self.session)
+        await service.repo.suppress_forbidden()
         settings = await service.repo.settings()
         today = now.astimezone(ZoneInfo(settings.timezone)).date()
         calendar = await service.repo.calendar()
@@ -69,6 +70,11 @@ class NotificationWorker:
         return fixed or await AccessRepository(session).now()
 
     async def _prepare(self, session, row, now):
+        repo = NotificationRepository(session)
+        if row.collection_id is not None or row.kind.startswith('collection'):
+            return None, 'section_retired'
+        if not await repo.is_eligible(row.recipient_id):
+            return None, 'recipient_ineligible'
         if row.kind in ('event', 'monthly_summary'):
             return await EventNotifications(session).prepare(row, now)
         if row.collection_id is not None:
@@ -100,7 +106,11 @@ class NotificationWorker:
         text = (f'🎂 День рождения: {employee.last_name} {employee.first_name}\n'
                 f'{format_date(row.occurrence)}\n'
                 f'Напоминание: {", ".join(labels[reason] for reason in row.reasons)}.')
-        return (recipient.chat_id, text), None
+        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text='Пожелания', callback_data=f'wish:list:{employee.id}:0'),
+            InlineKeyboardButton(text='Карточка', callback_data=f'emp:card:{employee.id}')]])
+        return (recipient.chat_id, text, keyboard), None
 
     async def run_one(self, now=None):
         async with self.sessions.begin() as session:

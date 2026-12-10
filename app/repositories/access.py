@@ -54,7 +54,7 @@ class AccessRepository:
         await self.lock_changes()
         for telegram_id in sorted(set(telegram_ids)):
             created_id = await self.session.scalar(
-                insert(User).values(telegram_id=telegram_id, role=Role.ADMIN)
+                insert(User).values(telegram_id=telegram_id, role=Role.ADMIN, is_bootstrap=True)
                 .on_conflict_do_nothing(index_elements=[User.telegram_id]).returning(User.id)
             )
             if created_id is not None:
