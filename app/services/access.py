@@ -139,6 +139,7 @@ class AccessService:
         )
         if removing_admin and await self.repo.active_admin_count() <= 1:
             raise InvalidAction
+        target.access_epoch += 1
         if role is not None:
             target.role = role
         if active is not None:

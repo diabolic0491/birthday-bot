@@ -4,7 +4,7 @@
 Python 3.12, aiogram 3, PostgreSQL 16, SQLAlchemy async, Alembic, Docker Compose.
 Актуальные требования — [UX v2](docs/UX_V2_SPEC.md).
 PR #9 объединён в develop; владелец подтвердил локальный запуск, полная ручная приёмка ещё не зафиксирована. Релиз не опубликован.
-Следующий согласованный этап — [Telegram Mini App: Minimalist](docs/MINI_APP_SPEC.md). Пока это ТЗ, веб-интерфейс и FastAPI ещё не реализованы; действующий запуск чат-бота не изменился.
+Следующий согласованный этап — [Telegram Mini App: Minimalist](docs/MINI_APP_SPEC.md). Mini App и отдельный FastAPI реализованы в feature/miniapp; запуск чат-бота сохранён. Локальный запуск и подключение **тестового** бота — [MINI_APP_RUN.md](docs/MINI_APP_RUN.md).
 
 ## Запуск (Windows PowerShell)
 1. Создать бота через @BotFather и получить токен. Не публиковать токен.
@@ -160,3 +160,15 @@ docker stop birthday-stage2-test
 Тест восстанавливает копию в уникальную временную БД и удаляет её после проверки,
 Telegram подменён. Без BACKUP_TEST_CONTAINER этот сценарий пропускается.
 В CI используется собственный контейнер PostgreSQL 16.
+
+
+## Mini App — разработка
+Согласованное ТЗ: docs/MINI_APP_SPEC.md, аудит M0: docs/MINI_APP_AUDIT.md.
+Чат остаётся основным работающим интерфейсом до завершения и приёмки Mini App.
+
+M1: отдельный API запускается `uvicorn app.api.main:application --factory --host 127.0.0.1 --port 8001 --no-access-log` после Alembic upgrade head. Использовать отдельную тестовую конфигурацию БД и токен. API не запускает scheduler и не регистрирует неизвестных. MINIAPP_ENABLED по умолчанию false. Полная инструкция Compose/HTTPS будет добавлена в M5.
+
+M2 frontend: Node 22.22.1 и npm 10.9.4; `cd frontend`, `npm ci`, `npm run dev`. Dev proxy по умолчанию 127.0.0.1:8001, можно задать API_PROXY_TARGET. Без подписанного Telegram initData показывается только статическая страница входа. Для компонентов доступен только dev `/preview.html`; production его не содержит. Проверки: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`. E2E: TEST_DATABASE_URL отдельной БД и `npm run e2e` (порты 18792/18793). Снимки — artifacts/miniapp, состояние приёмки — docs/MINI_APP_ACCEPTANCE.md.
+
+### Mini App (feature/miniapp)
+Добавлены интерфейсы сотрудника и руководителя, API и отдельные web/API процессы. Чат остаётся доступен. `MINIAPP_ENABLED=false` по умолчанию; без валидного HTTPS `MINIAPP_URL` кнопка в боте не добавляется. `MINIAPP_BOT_USERNAME` задаёт публичную ссылку бота, не секрет. После включения MenuButton настраивается однократно при старте polling, не по тикам планировщика. Рабочий HTTPS и релиз ещё не подключены; ручная приёмка обязательна. Порядок запуска, HTTPS тестового бота, снимки и отключение — [MINI_APP_RUN.md](docs/MINI_APP_RUN.md); приёмка — [MINI_APP_ACCEPTANCE.md](docs/MINI_APP_ACCEPTANCE.md).

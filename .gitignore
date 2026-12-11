@@ -10,3 +10,10 @@ __pycache__/
 *.dump
 backups/
 data/
+
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+artifacts/
+*.tsbuildinfo

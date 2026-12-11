@@ -121,6 +121,8 @@ class CalendarService:
                         raise InvalidAction
                     if not await self.reminders.eligible(await self.repo.recipient(item)):
                         raise InvalidAction
+        if not creating:
+            event.version += 1
         self.session.add(event)
         await self.session.flush()
         if 'recipients' in data:
@@ -133,6 +135,7 @@ class CalendarService:
         actor = await self._staff(actor_id, private, write=True)
         event = await self._event(identifier)
         event.cancelled = True
+        event.version += 1
         audit(self.session, actor.id, 'event', event.id, 'cancelled')
 
     async def entries(self, start, end, policy, *, recipient_id, staff=False, kind='all'):

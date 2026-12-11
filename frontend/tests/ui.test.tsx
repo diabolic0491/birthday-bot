@@ -1,0 +1,100 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { Button, EmptyState, ThemeRow } from "../src/components/ui";
+import { applyTheme } from "../src/lib/telegram";
+import { profilePayload } from "../src/features/profile/Profile";
+
+describe("BirthdAI components", () => {
+  it("blocks duplicate submission during request", () => {
+    const save = vi.fn();
+    render(
+      <Button busy onClick={save}>
+        Сохранить
+      </Button>,
+    );
+    expect(screen.getByRole("button")).toBeDisabled();
+  });
+  it("has a real empty state without a fake wish", () => {
+    render(<EmptyState />);
+    expect(screen.getByText("Пока нет пожеланий")).toBeInTheDocument();
+    expect(screen.queryByText("150 BYN")).not.toBeInTheDocument();
+  });
+  it("applies explicit and Telegram dark theme", () => {
+    window.Telegram = {
+      WebApp: { initData: "", ready: vi.fn(), colorScheme: "dark" },
+    };
+    applyTheme("auto");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    applyTheme("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+  it("keeps absent birthday year null including February 29", () => {
+    expect(
+      profilePayload({
+        first_name: "Анна",
+        last_name: "Примерова",
+        birthday: "29.02",
+      }),
+    ).toEqual({
+      first_name: "Анна",
+      last_name: "Примерова",
+      birth_day: 29,
+      birth_month: 2,
+      birth_year: null,
+    });
+  });
+  it("offers only a theme preference in browser storage", () => {
+    render(
+      <MemoryRouter>
+        <ThemeRow />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(localStorage.getItem("access_token")).toBeNull();
+  });
+});
+
+describe("session and safe link boundary", () => {
+  it("expires the in-memory token and emits 401", async () => {
+    const { setToken } = await import("../src/lib/api");
+    vi.useFakeTimers();
+    const callback = vi.fn();
+    window.addEventListener("api-denied", callback);
+    setToken("synthetic", new Date(Date.now() + 1000).toISOString());
+    vi.advanceTimersByTime(1001);
+    expect(callback).toHaveBeenCalledOnce();
+    expect((callback.mock.calls[0][0] as CustomEvent).detail).toBe(401);
+    setToken();
+    window.removeEventListener("api-denied", callback);
+    vi.useRealTimers();
+  });
+  it("never opens a credential-bearing URL", async () => {
+    const { openLink } = await import("../src/lib/telegram");
+    const open = vi.fn();
+    window.Telegram = {
+      WebApp: { initData: "", ready: vi.fn(), openLink: open },
+    };
+    openLink("https://user:pass@example.invalid");
+    openLink("javascript:alert(1)");
+    expect(open).not.toHaveBeenCalled();
+    openLink("https://example.invalid");
+    expect(open).toHaveBeenCalledOnce();
+  });
+});
+
+it("keeps only safe deep navigation while discarding Telegram launch parameters", async () => {
+  const { cleanLaunchHash } = await import("../src/lib/launch");
+  expect(
+    cleanLaunchHash(
+      "#/staff/employees/12?tgWebAppData=synthetic&tgWebAppVersion=9.0",
+    ),
+  ).toBe("#/staff/employees/12");
+  expect(cleanLaunchHash("#tgWebAppData=synthetic&tgWebAppVersion=9.0")).toBe(
+    "#/",
+  );
+  expect(cleanLaunchHash("#/staff/employees?q=test")).toBe(
+    "#/staff/employees?q=test",
+  );
+  expect(cleanLaunchHash("#/evil?tgWebAppData=synthetic")).toBe("#/");
+});

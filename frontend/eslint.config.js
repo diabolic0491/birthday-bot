@@ -1,0 +1,4 @@
+import js from '@eslint/js'
+import ts from 'typescript-eslint'
+import hooks from 'eslint-plugin-react-hooks'
+export default ts.config({ignores:['dist','playwright-report','test-results','src/lib/schema.d.ts']},js.configs.recommended,...ts.configs.recommended,{files:['**/*.{ts,tsx}'],plugins:{'react-hooks':hooks},rules:{...hooks.configs.recommended.rules,'@typescript-eslint/no-explicit-any':'error'},languageOptions:{globals:{window:'readonly',document:'readonly',navigator:'readonly',fetch:'readonly',URL:'readonly',console:'readonly',setTimeout:'readonly',clearTimeout:'readonly',AbortController:'readonly',AbortSignal:'readonly',FormData:'readonly',File:'readonly',Blob:'readonly',crypto:'readonly',localStorage:'readonly',CustomEvent:'readonly',HTMLElement:'readonly',HTMLInputElement:'readonly',Event:'readonly',HTMLDialogElement:'readonly'}}})

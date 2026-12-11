@@ -387,3 +387,27 @@ lock по bot ID на время polling/scheduler. Ограничение от�
 ## Планируемый Telegram Mini App
 
 Владелец согласовал минималистичный веб-интерфейс с комбинированной графикой. Архитектурный контракт и экраны — [MINI_APP_SPEC.md](MINI_APP_SPEC.md). React/TypeScript/Vite → HTTPS proxy → FastAPI → существующие services/repositories → PostgreSQL 16. Один origin, серверная проверка Telegram initData и актуальных прав, отдельные DTO по ролям. Bot остаётся единственным polling/scheduler. API не запускает уведомления. Сборы и группы по-прежнему отключены, employee только собственные данные. Compose profile miniapp, dev HTTPS только отдельный тестовый бот/БД. Это план, не реализованная архитектура.
+
+
+## Mini App M1
+FastAPI adapter в app/api с function-scoped transaction dependency: commit до отправки ответа. Обособленные DTO не отдают ORM, employee только собственная проекция. app/services/miniapp.py объединяет транспортно-независимые проекции старых сервисов. HMAC WebAppData, opaque hash-only sessions, epoch отзывов, bounded replay/rate buckets и UUID request records добавлены миграцией 0009. API не запускает уведомления; вызов ProfileService только пересчитывает намерения существующим planner.
+
+
+## Mini App M2
+Frontend разделён на app, lib, components, features/profile и features/wishes. TypeScript типы API генерируются openapi-typescript через scripts/api_schema.py без .env/подключения БД. Session только в памяти, localStorage только для theme; React Query не сохраняется offline. Формы удерживают исходную версию и данные при ошибке, требуют явного перечитывания. Dirty navigation использует native closing confirmation и React Router blocker. Playwright server создаёт случайную отдельную схему синтетической БД и проверяет настоящую HMAC авторизацию. Принцип профиля <=1 соединение проверен отдельным тестом; rate transaction выполняется до access lock без удержания второго pool slot.
+
+### Mini App API и интерфейс
+FastAPI factory `app.api.main:application` работает отдельно от `app.main`, без bootstrap и notification scheduler. API auth/context/idempotency — транспортный слой, DTO сериализуются явно; `MiniAppService` адаптирует существующие Profile/Employee/Wishlist/Calendar/Reminder/Excel/Access/Audit сервисы. Роль и объект проверяются до replay, секретные результаты приглашений/confirmation/import не сохраняются в replay. Access epoch отзывает ранее выданные сессии даже после восстановления прав. Function-scoped transaction завершается до отправки ответа. Durable rate transaction выполняется до удержания соединения и advisory lock основной операции.
+
+React хранит bearer и Query state только в памяти, предпочтение темы — единственное локальное хранилище. Hash routes повторно защищены API, сотруднику доступны только собственные данные. Dirty формы фиксируют исходную версию; 409 требует явного перечитывания. Даты и рабочий календарь вычисляются существующим Python-кодом. Токен импорта/приглашение живут только в локальном состоянии конкретного экрана. Browser test runner подписывает синтетический initData и использует настоящий API/отдельную схему PostgreSQL; production не содержит mock login.
+
+Карта адаптеров: `routers.py` → Profile/Wishlist; `staff.py` → Employee/Access и staff Wishlist; `modules.py` → Calendar/Reminder/Excel/Audit. `GET /config` возвращает только публичный username бота. API-документация экспортируется локальным `scripts.api_schema`, HTTP docs выключены.
+
+Profile/date preview использует существующую валидацию и formatter без сохранения.
+Nginx web — единственный loopback HTTP listener Compose miniapp profile; api/db
+внутренние, migrate завершает Alembic до API. API не доверяет forwarding headers,
+внешний proxy/реальный IP настраивается отдельно после выбора постоянного HTTPS.
+Сборка React многостадийная, web non-root и без bot env, no public preview/debug.
+Уведомления остаются единственным scheduler бота; optional WebApp-кнопка передаёт
+только hash route сотрудника/календаря и сохраняет старые callbacks. Telegram launch
+параметры удаляются из hash после чтения официальным SDK, до создания router.

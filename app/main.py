@@ -4,7 +4,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from sqlalchemy import text
 from app.config import Settings
-from app.db import create_database
+from app.db import SCHEMA_REVISION, create_database
 from app.handlers.access import build_router
 from app.repositories.access import AccessRepository
 from app.scheduler import NotificationScheduler
@@ -17,7 +17,7 @@ async def main():
     try:
         async with sessions.begin() as session:
             revision = await session.scalar(text('SELECT version_num FROM alembic_version'))
-            if revision != '0008_ux_v2':
+            if revision != SCHEMA_REVISION:
                 raise RuntimeError('Apply Alembic migrations before startup')
             await AccessRepository(session).bootstrap(settings.admin_telegram_ids)
             from app.repositories.notifications import NotificationRepository
@@ -26,8 +26,10 @@ async def main():
         from app.instance import bot_instance
         from aiogram.utils.token import extract_bot_id
         async with bot_instance(engine, extract_bot_id(settings.bot_token.get_secret_value())), Bot(settings.bot_token.get_secret_value()) as bot:
-            dispatcher.include_router(build_router(sessions, (await bot.get_me()).username))
-            scheduler = NotificationScheduler(sessions, bot)
+            from app.miniapp import configure_menu, launch_url
+            await configure_menu(bot, settings)
+            dispatcher.include_router(build_router(sessions, (await bot.get_me()).username, launch_url(settings)))
+            scheduler = NotificationScheduler(sessions, bot, launch_url(settings))
             scheduler.start()
             try:
                 await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types(),

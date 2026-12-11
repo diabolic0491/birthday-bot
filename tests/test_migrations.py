@@ -33,7 +33,7 @@ async def test_migration_roundtrip_and_metadata(db):
     await asyncio.to_thread(command.upgrade, db.config, 'head')
     await asyncio.to_thread(command.check, db.config)
     async with db.engine.connect() as connection:
-        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0008_ux_v2'
+        assert await connection.scalar(text('SELECT version_num FROM alembic_version')) == '0009_miniapp'
 
 
 async def test_employee_upgrade_keeps_existing_cards(db):

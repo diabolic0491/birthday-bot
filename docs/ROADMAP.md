@@ -12,9 +12,9 @@
 - [ ] UX v2: минимальный профиль/пожелания сотрудника, компактное меню руководителя, только личные уведомления руководителям, вывод сборов из эксплуатации, исправление дублей и входа ([ТЗ](UX_V2_SPEC.md))
 - [ ] Принятие зависимых PR и публикация релиза
 - [ ] Telegram Mini App — согласовано направление Minimalist + комбинированная графика ([ТЗ](MINI_APP_SPEC.md))
-  - [ ] M0: инвентаризация сервисов, API mapping, wireframes и дизайн-токены
-  - [ ] M1: FastAPI, Telegram auth/session, профиль и пожелания API
-  - [ ] M2: React shell, employee onboarding, пожелания, профиль, темы
+  - [x] M0: инвентаризация сервисов, API mapping, wireframes и дизайн-токены
+  - [x] M1: FastAPI, Telegram auth/session, профиль и пожелания API
+  - [x] M2: React shell, employee onboarding, пожелания, профиль, темы
   - [ ] M3: staff главная, сотрудники, карточки, приглашения
   - [ ] M4: календарь, события, настройки, доступ, Excel, журнал, интеграция бота
   - [ ] M5: Docker/HTTPS test, CI, security, accessibility, визуальная и ручная приёмка
@@ -249,4 +249,41 @@ check и импорты в контейнере снова успешны. CI п
 
 ## Mini App — согласованный следующий этап
 
-PR #9 объединён в develop (2737f6d). Владелец сообщил об успешном локальном запуске, полная матрица ручной приёмки ещё не отмечена. Согласован новый этап Minimalist + комбинированная графика по [MINI_APP_SPEC.md](MINI_APP_SPEC.md). Все M0–M5 пока открыты. Чат-бот продолжает работать, права UX v2 сохраняются. Релиз и подключение рабочего HTTPS — отдельное решение после приёмки.
+PR #9 объединён в develop (2737f6d). Владелец сообщил об успешном локальном запуске, полная матрица ручной приёмки ещё не отмечена. Согласован новый этап Minimalist + комбинированная графика по [MINI_APP_SPEC.md](MINI_APP_SPEC.md). M0–M4 реализованы в PR #10; M5 автоматическая проверка и ручная приёмка отслеживаются ниже. Чат-бот продолжает работать, права UX v2 сохраняются. Релиз и подключение рабочего HTTPS — отдельное решение после приёмки.
+
+
+## Mini App M0
+Инвентаризация и адаптации: MINI_APP_AUDIT.md; wireframes всех E/S экранов и токены добавлены. Сервисы переиспользуются; неподдерживаемое описание события не вводится, 3D временно заменяется собственным нейтральным вектором. M1–M5 ещё не выполнены.
+
+
+## Mini App M1
+Реализованы отдельный FastAPI factory, HMAC initData, 30-минутные opaque sessions, access epoch, ограниченный replay/rate limit и UUID идемпотентность. API профиля и пожеланий использует старые сервисы с отдельными DTO, версиями и проверкой владельца. Секреты не сохраняются в replay. Миграция 0009 additive, API не делает bootstrap/polling/scheduler. Проверки: 23 API/миграционных, полный прогон 532 passed с backup/restore на отдельной PostgreSQL. M2–M5 в работе, ручной Telegram не проверен.
+
+
+## Mini App M2
+Реализован employee vertical E01–E05: React/TS/Vite, темы и typed Telegram bridge, own профиль/предпросмотр и пожелания с optional URL/Decimal, версии и UUID Save. Доступ защищён настоящим API, тестовый bridge только в runner. 14 API tests, 5 Vitest, 4 Playwright прошли; typecheck/lint/build успешны, 10 снимков light/dark. Node 22.22.1, npm 10.9.4, TypeScript 5.9.3 выбраны по совместимости peer/engine без force. Ссылки/необязательная цена не обязательны, production bundle без mock login/data. M3–M5 и ручная приёмка не завершены.
+
+## Mini App M3
+Staff S01–S06: главная, ближайшие даты/месяц, поиск/архив сотрудников, карточка и пожелания, редактор с предпросмотром, приглашение и связь аккаунта. Права проверяются перед replay; secret-токены не сохраняются в replay. 22 API tests, typecheck/lint и 6 браузерных сценариев прошли; E01–E05/S01–S06 сняты в обеих темах. M4/M5 и ручная приёмка остаются открытыми.
+
+## Mini App M4
+Реализованы S07–S15: серверный календарь/рабочие дни, события с версиями и предпросмотром, личные уведомления назначенного staff, настройки/назначения admin, доступ/отзыв, Excel template/preview/resume/confirm/cancel/экспорт без финансов и журналы без денежных строк. Добавлены безопасная HTTPS-кнопка и MenuButton при старте бота; старые chat callbacks сохранены. 29 API tests на основном наборе, дополнительно 18 проверок модулей/границ/entry, 11 Playwright (включая настоящий Excel), typecheck/lint/Vitest прошли. Снимки всех E/S экранов light/dark получены на синтетике. M5 инфраструктура/расширенная проверка в работе; Telegram-приёмка не проведена.
+
+## Mini App M5 — автоматическая часть
+Добавлены отдельный Compose profile api/web, non-root frontend multi-stage build,
+reverse proxy с CSP/лимитами/безопасным cache, health и миграции до API; рабочие
+volumes не менялись. CI сохраняет весь старый pytest job и добавляет frontend/
+Playwright/visual/axe/artifacts и container/Alembic checks. Инструкция bash/PowerShell
+и подключения отдельного тестового бота — MINI_APP_RUN.md, ручная матрица —
+MINI_APP_ACCEPTANCE.md. Telegram launch hash очищается после SDK, back имеет root
+fallback, scroll positions живут только в памяти. Notification WebApp-кнопка
+сохраняет старые callbacks, сервер не доверяет навигационному ID.
+
+Фактически: **561 pytest passed** с backup/restore, **8 Vitest**, npm ci (0 audit
+vulnerabilities), typecheck/lint/build/bundle checks, **24 Playwright passed** без
+обновления 16 эталонов, WCAG axe и 62 снимка E/S/global light/dark. Compose build/up/
+health и повторные Alembic upgrade/check успешны на отдельной synthetic DB без
+polling. Финальный CI проверяется в PR #10. M5 ручная Telegram-приёмка и финальный
+релиз остаются открытыми. Рабочий HTTPS/токен не подключались. 3D заменено своим
+нейтральным SVG (исходника аватарки нет), системный font fallback; основной JS
+chunk выдаёт предупреждение размера ~515 KB / 160 KB gzip, без ошибки сборки.
