@@ -249,7 +249,7 @@ check и импорты в контейнере снова успешны. CI п
 
 ## Mini App — согласованный следующий этап
 
-PR #9 объединён в develop (2737f6d). Владелец сообщил об успешном локальном запуске, полная матрица ручной приёмки ещё не отмечена. Согласован новый этап Minimalist + комбинированная графика по [MINI_APP_SPEC.md](MINI_APP_SPEC.md). Все M0–M5 пока открыты. Чат-бот продолжает работать, права UX v2 сохраняются. Релиз и подключение рабочего HTTPS — отдельное решение после приёмки.
+PR #9 объединён в develop (2737f6d). Владелец сообщил об успешном локальном запуске, полная матрица ручной приёмки ещё не отмечена. Согласован новый этап Minimalist + комбинированная графика по [MINI_APP_SPEC.md](MINI_APP_SPEC.md). M0–M4 реализованы в PR #10; M5 автоматическая проверка и ручная приёмка отслеживаются ниже. Чат-бот продолжает работать, права UX v2 сохраняются. Релиз и подключение рабочего HTTPS — отдельное решение после приёмки.
 
 
 ## Mini App M0
@@ -268,3 +268,22 @@ Staff S01–S06: главная, ближайшие даты/месяц, пои�
 
 ## Mini App M4
 Реализованы S07–S15: серверный календарь/рабочие дни, события с версиями и предпросмотром, личные уведомления назначенного staff, настройки/назначения admin, доступ/отзыв, Excel template/preview/resume/confirm/cancel/экспорт без финансов и журналы без денежных строк. Добавлены безопасная HTTPS-кнопка и MenuButton при старте бота; старые chat callbacks сохранены. 29 API tests на основном наборе, дополнительно 18 проверок модулей/границ/entry, 11 Playwright (включая настоящий Excel), typecheck/lint/Vitest прошли. Снимки всех E/S экранов light/dark получены на синтетике. M5 инфраструктура/расширенная проверка в работе; Telegram-приёмка не проведена.
+
+## Mini App M5 — автоматическая часть
+Добавлены отдельный Compose profile api/web, non-root frontend multi-stage build,
+reverse proxy с CSP/лимитами/безопасным cache, health и миграции до API; рабочие
+volumes не менялись. CI сохраняет весь старый pytest job и добавляет frontend/
+Playwright/visual/axe/artifacts и container/Alembic checks. Инструкция bash/PowerShell
+и подключения отдельного тестового бота — MINI_APP_RUN.md, ручная матрица —
+MINI_APP_ACCEPTANCE.md. Telegram launch hash очищается после SDK, back имеет root
+fallback, scroll positions живут только в памяти. Notification WebApp-кнопка
+сохраняет старые callbacks, сервер не доверяет навигационному ID.
+
+Фактически: **561 pytest passed** с backup/restore, **8 Vitest**, npm ci (0 audit
+vulnerabilities), typecheck/lint/build/bundle checks, **24 Playwright passed** без
+обновления 16 эталонов, WCAG axe и 62 снимка E/S/global light/dark. Compose build/up/
+health и повторные Alembic upgrade/check успешны на отдельной synthetic DB без
+polling. Финальный CI проверяется в PR #10. M5 ручная Telegram-приёмка и финальный
+релиз остаются открытыми. Рабочий HTTPS/токен не подключались. 3D заменено своим
+нейтральным SVG (исходника аватарки нет), системный font fallback; основной JS
+chunk выдаёт предупреждение размера ~515 KB / 160 KB gzip, без ошибки сборки.

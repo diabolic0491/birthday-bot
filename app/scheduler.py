@@ -8,13 +8,17 @@ from app.services.notifications import NotificationPlanner, NotificationWorker
 
 
 class NotificationScheduler:
-    def __init__(self, sessions, bot):
+    def __init__(self, sessions, bot, miniapp_url=None):
+        self.miniapp_url = miniapp_url
         self.sessions = sessions
         self.bot = bot
         self.scheduler = AsyncIOScheduler(timezone='UTC')
         self.tasks = set()
 
     async def send(self, chat_id, text, reply_markup=None):
+        if self.miniapp_url:
+            from app.miniapp import notification_keyboard
+            reply_markup = notification_keyboard(reply_markup, self.miniapp_url)
         message = await self.bot.send_message(chat_id, text, reply_markup=reply_markup)
         return message.message_id
 

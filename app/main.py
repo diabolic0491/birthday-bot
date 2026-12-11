@@ -29,7 +29,7 @@ async def main():
             from app.miniapp import configure_menu, launch_url
             await configure_menu(bot, settings)
             dispatcher.include_router(build_router(sessions, (await bot.get_me()).username, launch_url(settings)))
-            scheduler = NotificationScheduler(sessions, bot)
+            scheduler = NotificationScheduler(sessions, bot, launch_url(settings))
             scheduler.start()
             try:
                 await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types(),

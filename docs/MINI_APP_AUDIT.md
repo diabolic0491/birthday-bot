@@ -59,3 +59,28 @@ Vite совместим с локальным Node 22.22.1 (требование
 M0 завершает аудит/контракт; API, frontend и визуальная проверка относятся к M1–M5.
 
 M3: web-адаптеры используют EmployeeService, WishlistService, AccessService и CalendarService. Даты выбранного месяца показывают выбранное наступление, а не следующий год. Archive/link возвращают минимальный результат после self-revoke, затем следующий запрос завершает сессию. Интерфейс не выводит служебные ID в обычных списках. Снимки синтетического теста — artifacts/miniapp (не production-данные).
+
+## Реализованный mapping M4/M5
+
+| API | Сервис / проверка | Автотест |
+|---|---|---|
+| `/me/profile`, `/me/profile/preview` | ProfileService / own identity; preview Employee validation + общий formatter без записи | test_api, test_api_modules |
+| `/me/wishes`, item CRUD | WishlistService / свой owner+revision | test_api |
+| `/staff/overview`, `/staff/birthdays`, `/staff/summary` | CalendarService + EmployeeService / staff; выбранное наступление | test_api_staff |
+| `/staff/employees`, nested wishes / archive / link / delete preview+confirm | EmployeeService/WishlistService/AccessService / object, roles, version, DB token | test_api_staff |
+| `/staff/calendar`, `/staff/date`, GET/POST/PUT events / cancel | CalendarService, ReminderService / staff, version, eligible audience | test_api_modules |
+| `/me/notifications` GET/PUT | ReminderService.personal / started+назначенный staff | test_api_modules + прежние reminders/policy |
+| `/admin/notification-settings`, `/admin/workdays`, `/admin/recipients/{id}` | ReminderService / admin, fingerprint settings, только staff | test_api_modules |
+| `/admin/users`, `/admin/invitations`, choices | AccessService/EmployeeService + role guards / admin, current role, epoch, last admin | test_api_staff, test_api_modules |
+| `/staff/excel/template`, `/staff/excel/import/preview,resume,confirm,cancel` | ExcelService / staff, actor+TTL, limits/formulas, secret replay | test_api_modules + прежние Excel |
+| `/admin/excel/export/{employees,events,calendar}` | ExcelService / admin, никаких finance kind | test_api_modules |
+| `/admin/journal?kind=notifications|audit` | ReminderService.journal/AuditService / admin, finance filter | test_api_modules + прежний audit |
+| `/config` | Только публичный bot username, без auth/PII | test_api_modules |
+
+Предлагаемые PATCH events/preferences заменены полным PUT с явным DTO; маршруты
+импорта подтверждают token из body, URL не содержит credential. GET файла возвращает
+приватный blob, не public link. Настоящие download/clipboard/Telegram HTTPS остаются
+в ручной матрице. Защитная очистка launch fragment удаляет SDK-параметры после
+инициализации официального bridge, сохраняя только allowlisted hash-навигацию.
+Notification transport добавляет отдельную WebApp-кнопку после service eligibility;
+старые callback-кнопки не изменяются, нового scheduler нет.

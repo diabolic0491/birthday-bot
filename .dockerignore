@@ -8,3 +8,7 @@ data
 *.xlsx
 *.dump
 *.sql
+
+frontend
+artifacts
+.pytest_cache

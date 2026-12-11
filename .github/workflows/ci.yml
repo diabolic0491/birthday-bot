@@ -29,3 +29,78 @@ jobs:
       - run: python -m pytest -q
         env:
           BACKUP_TEST_CONTAINER: ${{ job.services.postgres.id }}
+  miniapp:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: birthday_test
+          POSTGRES_PASSWORD: synthetic_test_only
+          POSTGRES_DB: birthday_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U birthday_test -d birthday_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://birthday_test:synthetic_test_only@127.0.0.1:5432/birthday_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+      - run: npm install --global npm@10.9.4
+      - run: npm ci
+        working-directory: frontend
+      - run: .venv/bin/python -m scripts.api_schema
+      - run: npm --prefix frontend run api:types && git diff --exit-code -- frontend/src/lib/schema.d.ts
+      - run: npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend run test && npm --prefix frontend run build
+      - run: .venv/bin/python -m scripts.miniapp_bundle_check
+      - run: npm exec playwright install -- --with-deps chromium
+        working-directory: frontend
+      - run: npm --prefix frontend run e2e
+      - if: always()
+        run: .venv/bin/python -m scripts.miniapp_gallery
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: miniapp-synthetic-screens-and-report
+          path: |
+            artifacts/miniapp/
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14
+  miniapp-containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > /tmp/miniapp-ci.env <<'ENV'
+          BOT_TOKEN=123456:synthetic_test_token
+          ADMIN_TELEGRAM_IDS=[10001]
+          POSTGRES_USER=birthday_test
+          POSTGRES_PASSWORD=synthetic_test_only
+          POSTGRES_DB=miniapp_container_test
+          POSTGRES_HOST=db
+          MINIAPP_ENABLED=true
+          MINIAPP_URL=https://example.invalid
+          MINIAPP_BOT_USERNAME=synthetic_test_bot
+          MINIAPP_PORT=18794
+          APP_ENV_FILE=/tmp/miniapp-ci.env
+          ENV
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp config --quiet
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp up --build --wait --wait-timeout 90 web
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic upgrade head
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic check
+          curl --fail http://127.0.0.1:18794/health
+          curl --fail http://127.0.0.1:18794/api/v1/config
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/me)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/collections)" = 404
+      - if: always()
+        run: docker compose --env-file /tmp/miniapp-ci.env --profile miniapp down

@@ -402,3 +402,12 @@ FastAPI factory `app.api.main:application` работает отдельно о�
 React хранит bearer и Query state только в памяти, предпочтение темы — единственное локальное хранилище. Hash routes повторно защищены API, сотруднику доступны только собственные данные. Dirty формы фиксируют исходную версию; 409 требует явного перечитывания. Даты и рабочий календарь вычисляются существующим Python-кодом. Токен импорта/приглашение живут только в локальном состоянии конкретного экрана. Browser test runner подписывает синтетический initData и использует настоящий API/отдельную схему PostgreSQL; production не содержит mock login.
 
 Карта адаптеров: `routers.py` → Profile/Wishlist; `staff.py` → Employee/Access и staff Wishlist; `modules.py` → Calendar/Reminder/Excel/Audit. `GET /config` возвращает только публичный username бота. API-документация экспортируется локальным `scripts.api_schema`, HTTP docs выключены.
+
+Profile/date preview использует существующую валидацию и formatter без сохранения.
+Nginx web — единственный loopback HTTP listener Compose miniapp profile; api/db
+внутренние, migrate завершает Alembic до API. API не доверяет forwarding headers,
+внешний proxy/реальный IP настраивается отдельно после выбора постоянного HTTPS.
+Сборка React многостадийная, web non-root и без bot env, no public preview/debug.
+Уведомления остаются единственным scheduler бота; optional WebApp-кнопка передаёт
+только hash route сотрудника/календаря и сохраняет старые callbacks. Telegram launch
+параметры удаляются из hash после чтения официальным SDK, до создания router.

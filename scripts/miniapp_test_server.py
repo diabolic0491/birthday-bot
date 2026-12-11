@@ -43,14 +43,15 @@ async def main():
             repo=AccessRepository(session)
             await repo.bootstrap([10001])
             access=AccessService(repo)
-            for actor,role in [(10002,Role.EMPLOYEE),(10003,Role.EMPLOYEE),(10004,Role.MANAGER),(10005,Role.EMPLOYEE)]:
+            for actor,role in [(10002,Role.EMPLOYEE),(10003,Role.EMPLOYEE),(10004,Role.MANAGER),(10005,Role.EMPLOYEE),(10006,Role.EMPLOYEE)]:
                 _,token=await access.create_invitation(10001,role,private=True)
                 await access.redeem(actor,token,private=True)
             today=(await repo.now()).astimezone(ZoneInfo('Europe/Minsk')).date()
-            employee=await EmployeeService(session).create(10001,{'first_name':'Анна','last_name':'Примерова','birth_day':today.day,'birth_month':today.month,'telegram_id':10003},private=True)
+            employee=await EmployeeService(session).create(10001,{'first_name':'Анна','last_name':'Примерова','birth_day':15,'birth_month':6,'telegram_id':10003},private=True)
             await WishlistService(session).create(10003,{'title':'Наушники или сертификат в книжный','estimated_cost':'150'},private=True)
-            await EmployeeService(session).create(10001,{'first_name':'Алексей','last_name':'Модельный','birth_day':15,'birth_month':6,'telegram_id':10001},private=True)
+            await EmployeeService(session).create(10001,{'first_name':'Алексей','last_name':'Модельный','birth_day':today.day,'birth_month':today.month,'telegram_id':10001},private=True)
             await EmployeeService(session).create(10001,{'first_name':'Ирина','last_name':'Образцова','birth_day':22,'birth_month':9,'telegram_id':10004},private=True)
+            await EmployeeService(session).create(10001,{'first_name':'Тестовая','last_name':'Пустая','birth_day':1,'birth_month':1,'telegram_id':10006},private=True)
             await ReminderService(session).started(10001,private=True)
             await ReminderService(session).started(10004,private=True)
             await ReminderService(session).assign(10001,10004,True,private=True)
