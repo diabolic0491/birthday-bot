@@ -1,10 +1,28 @@
+x-app-environment: &app-environment
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_HOST: db
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: birthdai_runtime
+  POSTGRES_PASSWORD: ${BIRTHDAI_RUNTIME_PASSWORD:?set unique runtime password}
+  BOT_TOKEN: ${BOT_TOKEN:-}
+  ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-[]}
+  TIMEZONE: ${TIMEZONE:-Europe/Minsk}
+  MINIAPP_ENABLED: ${MINIAPP_ENABLED:-false}
+  MINIAPP_URL: ${MINIAPP_URL:-}
+  MINIAPP_BOT_USERNAME: ${MINIAPP_BOT_USERNAME:-}
+  MINIAPP_SESSION_MINUTES: ${MINIAPP_SESSION_MINUTES:-30}
+  MINIAPP_DISPLAY_NAME: ${MINIAPP_DISPLAY_NAME:-Промасинжиниринг}
+
 services:
   db:
-    image: postgres:16
+    image: postgres:16.16-bookworm@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_INITDB_ARGS: --locale=C.UTF-8 --encoding=UTF8
+      BIRTHDAI_BACKUP_USER: birthdai_backup
+      BIRTHDAI_BACKUP_PASSWORD: ${BIRTHDAI_BACKUP_PASSWORD:?set unique backup password}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -13,25 +31,51 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
-  migrate:
+  db-roles:
+    image: birthdai-backend:local
     build: .
-    env_file: ${APP_ENV_FILE:-.env}
-    command: ["alembic", "upgrade", "head"]
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MIGRATE_PASSWORD: ${BIRTHDAI_MIGRATE_PASSWORD:?set unique migration password}
+      RUNTIME_PASSWORD: ${BIRTHDAI_RUNTIME_PASSWORD}
+      BACKUP_PASSWORD: ${BIRTHDAI_BACKUP_PASSWORD}
+    command: ["python", "-m", "app.db_roles"]
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
-  bot:
+  migrate:
+    image: birthdai-backend:local
     build: .
-    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: db
+      POSTGRES_USER: birthdai_migrate
+      POSTGRES_PASSWORD: ${BIRTHDAI_MIGRATE_PASSWORD}
+      BIRTHDAI_MANAGED_ROLES: "1"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+    restart: "no"
+  bot:
+    image: birthdai-backend:local
+    build: .
+    environment: *app-environment
     depends_on:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
   api:
     profiles: [miniapp]
+    image: birthdai-backend:local
     build: .
-    env_file: ${APP_ENV_FILE:-.env}
+    environment:
+      <<: *app-environment
+      BIRTHDAI_PROXY_SECRET: ${BIRTHDAI_PROXY_SECRET:-}
     command: ["uvicorn", "app.api.main:application", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
     depends_on:
       migrate:
@@ -46,13 +90,19 @@ services:
     tmpfs: [/tmp]
   web:
     profiles: [miniapp]
+    image: birthdai-web:local
     build: ./frontend
+    environment:
+      BIRTHDAI_PROXY_SECRET: ${BIRTHDAI_PROXY_SECRET:-}
+      NGINX_ENVSUBST_FILTER: ^BIRTHDAI_PROXY_SECRET$$
     ports: ["127.0.0.1:${MINIAPP_PORT:-8080}:8080"]
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
     read_only: true
-    tmpfs: [/tmp]
+    tmpfs:
+      - /tmp
+      - /etc/nginx/conf.d:mode=0777
 volumes:
   postgres_data:
