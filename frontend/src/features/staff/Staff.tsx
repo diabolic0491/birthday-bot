@@ -224,7 +224,9 @@ export function Pager({
 export function Employees() {
   const { me } = useApp();
   const cache = useQueryClient();
-  const [params, setParams] = useSearchParams(cache.getQueryData<string>(["view-state", "employees"]) || "");
+  const [params, setParams] = useState(
+    () => new URLSearchParams(cache.getQueryData<string>(["view-state", "employees"])),
+  );
   const raw = params.get("q") || "";
   const [search, setSearch] = useState(raw);
   const page = Math.max(0, Math.min(10000, Number(params.get("page")) || 0));
@@ -242,7 +244,7 @@ export function Employees() {
   }, [raw]);
   const change = (name: string, value: string) => setParams(previous => {
     const p = new URLSearchParams(previous); p.set(name,value); p.set("page","0"); return p;
-  }, { replace: true });
+  });
   const departments = useQuery({queryKey: ["employee-departments"],queryFn: ({signal}) => api<string[]>("/staff/employee-departments",{signal})});
   const query = useQuery({
     queryKey: ["employees", search, status, page, department, sort, duplicates],

@@ -51,6 +51,7 @@ test("P1 debounces search and remembers filters across the main navigation", asy
   page.on("request",r=>{if(r.url().includes("/api/v1/staff/employees?")) requests.push(r.url());});
   await page.getByLabel("Поиск",{exact:true}).fill("Анна");
   await expect(page.getByText("Найдено: 1",{exact:true})).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("#/staff/employees");
   expect(requests.filter(r=>r.includes("q="))).toHaveLength(1);
   await page.locator("a.row").first().click();
   await expect(page.getByRole("link",{name:"История изменений",exact:true})).toHaveCount(0);
