@@ -99,3 +99,19 @@ def test_subprocess_arguments_and_diagnostics_do_not_expose_secrets(monkeypatch)
     assert 'synthetic_secret' not in str(error.value)
     assert calls[0][-5] == 'birthday_restore_test'
     assert any('$POSTGRES_PASSWORD' in arg for arg in calls[0])
+
+
+def test_legacy_manifest_verifies_but_requires_explicit_locale(tmp_path):
+    import json
+    tools = FakeDatabase()
+    folder = tmp_path / 'old'
+    backup(tools, folder)
+    path = folder / 'manifest.json'
+    data = json.loads(path.read_text())
+    data['format_version'] = 1
+    del data['locale']
+    path.write_text(json.dumps(data))
+    verify(tools, folder)
+    with pytest.raises(BackupError, match='локали'):
+        restore(tools, folder, 'birthday_restore_legacy')
+    restore(tools, folder, 'birthday_restore_legacy', legacy_locale=UNICODE)

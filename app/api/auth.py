@@ -6,7 +6,7 @@ import secrets
 from datetime import timedelta
 from urllib.parse import parse_qsl
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.errors import ApiError
@@ -73,6 +73,7 @@ async def cleanup(session, now):
 
 
 async def exchange(session, raw, settings):
+    await session.execute(text("SET LOCAL lock_timeout = '3s'"))
     repo = AccessRepository(session)
     await repo.lock_changes()
     now = await repo.now()

@@ -3,6 +3,7 @@ import hashlib
 from dataclasses import dataclass
 from functools import cached_property
 from fastapi import Request
+from sqlalchemy import text
 from app.api.auth import authenticate, rate_limit
 from app.api.idempotency import once
 from app.api.auth import digest
@@ -58,6 +59,7 @@ async def context(request: Request):
         request.state.workbook_digest = hashlib.sha256(content).hexdigest()
         request.state.workbook_rows = await asyncio.to_thread(read_employees, content, mode=mode, review=True)
     async with sessions.begin() as session:
+        await session.execute(text("SET LOCAL lock_timeout = '3s'"))
         session.info["audit_source"]="miniapp"
         actor, login = await authenticate(session, authorization, lock=not export)
         request.state.audit_actor=actor.id

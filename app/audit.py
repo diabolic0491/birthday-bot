@@ -11,6 +11,7 @@ FIELDS={'first_name','last_name','patronymic','birth_day','birth_month','birth_y
         'timezone','send_hour','send_minute','leap_policy','day','is_working','starts_on','starts_at','location','annual',
         'cancelled','responsible_id','all_private','linked_user_id','approved_by_id'}
 META={'fields','role','active','enabled','timezone','hour','minute','policy','working','count'}
+DELIVERY_REASONS = {'access_or_expiry', 'delivery_uncertain', 'file_unavailable'}
 MODELS={'employee':Employee,'user':User,'wishlist':WishlistItem,'event':CorporateEvent,'recipient':RecipientChat,'reminders':ReminderSettings,'invitation':Invitation}
 
 def value(v):
@@ -29,19 +30,21 @@ def safe_name(data):
     if data.get('first_name') or data.get('last_name'):return f"{data.get('first_name','')} {data.get('last_name','')}".strip()[:220]
     return str(data['title'])[:220] if data.get('title') else None
 
-def record(session,actor_id,entity,entity_id,action,details=None,collection_id=None,*,before=None,after=None,object_name=None,result='success'):
+def record(session,actor_id,entity,entity_id,action,details=None,collection_id=None,*,before=None,after=None,object_name=None,result='success',correlation_id=None):
     actor=session.info.get('audit_actors',{}).get(actor_id,{})
     model=MODELS.get(entity)
     row=session.identity_map.get(identity_key(model,int(entity_id))) if model and str(entity_id).isdigit() else None
     if after is None and action!='deleted':after=snapshot(row)
     # New rows get only allowlisted details; old rows are never rewritten/backfilled.
     data={k:value(v) for k,v in (details or {}).items() if k in META}
+    if entity == 'file_delivery' and (details or {}).get('reason') in DELIVERY_REASONS:
+        data['reason'] = details['reason']
     if before is not None or after is not None:
         data['before']={k:value(v) for k,v in (before or {}).items() if k in FIELDS} if before is not None else None
         data['after']={k:value(v) for k,v in (after or {}).items() if k in FIELDS} if after is not None else None
     if collection_id is not None or entity in {'collection','participant','contribution'}:
         data=details or {} # Retain financial history exactly; excluded by all active projections.
-    correlation=session.info.setdefault('audit_correlation',str(uuid.uuid4()))
+    correlation=correlation_id or session.info.setdefault('audit_correlation',str(uuid.uuid4()))
     entry=AuditLog(actor_id=actor_id,entity=entity,entity_id=str(entity_id),action=action,details=data,collection_id=collection_id,
         actor_name=actor.get('name'),actor_role=actor.get('role'),object_name=object_name or safe_name(after) or safe_name(before),
         source=session.info.get('audit_source','unknown'),correlation_id=correlation,result=result)
