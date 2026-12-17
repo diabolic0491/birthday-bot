@@ -5,6 +5,10 @@ import pytest
 from scripts.backup import BackupError, DatabaseTools, backup, restore, verify
 
 
+UNICODE = dict(encoding='UTF8', provider='c', collation='C.UTF-8', ctype='C.UTF-8',
+               icu_locale=None, icu_rules=None, collation_version=None, actual_version=None)
+
+
 class FakeDatabase:
     def __init__(self):
         self.created = []
@@ -16,7 +20,11 @@ class FakeDatabase:
     def validate(self, archive):
         assert archive.read_bytes().startswith(b'PGDMP')
 
-    def create_target(self, name):
+    def locale(self):
+        return UNICODE
+
+    def create_target(self, name, metadata):
+        assert metadata == UNICODE
         if name in self.created:
             raise BackupError('already exists')
         self.created.append(name)
@@ -87,7 +95,7 @@ def test_subprocess_arguments_and_diagnostics_do_not_expose_secrets(monkeypatch)
     monkeypatch.setattr(subprocess, 'run', run)
     tools = DatabaseTools(container='synthetic_postgres')
     with pytest.raises(BackupError) as error:
-        tools.create_target('birthday_restore_test')
+        tools.create_target('birthday_restore_test', UNICODE)
     assert 'synthetic_secret' not in str(error.value)
-    assert calls[0][-1] == 'birthday_restore_test'
-    assert '$POSTGRES_PASSWORD' in calls[0][-3]
+    assert calls[0][-5] == 'birthday_restore_test'
+    assert any('$POSTGRES_PASSWORD' in arg for arg in calls[0])
