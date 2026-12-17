@@ -56,3 +56,9 @@ digest при экспорте образов.
 Кандидат использует закреплённый Nginx 1.31.11 и запускает его от пользователя
 nginx с временными путями в /tmp. Внешний Nginx на VPS проверяется отдельно.
 [Бюллетени Nginx](https://nginx.org/en/security_advisories.html).
+
+Повторный scan подтвердил исправление Nginx и выявил пакеты базовых ОС
+и Go runtime в bundled gosu. Обновления Debian и BusyBox фиксируются в
+Dockerfile и deploy/bookworm-security.sh. PostgreSQL сохраняет официальный
+entrypoint и переключает UID на postgres через setpriv из исправленного util-linux.
+Любой override образа PostgreSQL для сохранения локали нужно сканировать отдельно.

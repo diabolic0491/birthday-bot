@@ -119,7 +119,7 @@ jobs:
         run: |
           mkdir -p artifacts/images
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
-          for pair in 'backend birthdai-backend:local' 'web birthdai-web:local' 'postgres postgres:16.16-bookworm@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a'; do
+          for pair in 'backend birthdai-backend:local' 'web birthdai-web:local' 'postgres birthdai-postgres:16-local'; do
             read -r name image <<< "$pair"
             docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "artifacts/images/$name.digest"
             docker save "$image" -o "/tmp/birthdai-$name.tar"

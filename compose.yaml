@@ -15,7 +15,10 @@ x-app-environment: &app-environment
 
 services:
   db:
-    image: postgres:16.16-bookworm@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a
+    image: birthdai-postgres:16-local
+    build:
+      context: .
+      dockerfile: deploy/postgres.Dockerfile
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
