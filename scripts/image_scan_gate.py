@@ -11,7 +11,8 @@ def main(directory):
         for result in report.get('Results') or []:
             for finding in result.get('Vulnerabilities') or []:
                 if finding['Severity'] in {'HIGH', 'CRITICAL'} and finding.get('FixedVersion'):
-                    blocked.append(f"{image}: {finding['VulnerabilityID']} ({finding['PkgName']})")
+                    blocked.append(f"{image}: {result.get('Target', '?')}: {finding['VulnerabilityID']} "
+                                   f"({finding['PkgName']} {finding['InstalledVersion']} → {finding['FixedVersion']})")
     for item in sorted(set(blocked)):
         print(item)
     return bool(blocked)

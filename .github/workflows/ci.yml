@@ -108,6 +108,10 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/me)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/collections)" = 404
           python3 scripts/proxy_acceptance.py
+          docker run --rm --entrypoint sh birthdai-postgres:16-local -ec '
+            test ! -e /usr/local/bin/gosu
+            test "$(command -v gosu)" = /usr/local/sbin/gosu
+          '
           pg_container="$(docker compose --env-file /tmp/miniapp-ci.env ps -q db)"
           python3 scripts/backup.py --container "$pg_container" backup /tmp/hardening-compose-backup
           python3 scripts/backup.py --container "$pg_container" restore /tmp/hardening-compose-backup --target-db birthday_restore_compose
