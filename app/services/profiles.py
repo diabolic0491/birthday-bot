@@ -1,3 +1,4 @@
+from app.audit import snapshot
 """Own profile access without exposing staff fields or permitting rebinding."""
 from app.models import Employee, Role
 from app.repositories.access import AccessRepository
@@ -43,6 +44,7 @@ class ProfileService:
         if (employee is None and (actor.role != Role.EMPLOYEE or expected_version is not None)
                 or employee is not None and employee.version != expected_version):
             raise InvalidAction
+        before=snapshot(employee)
         values = EmployeeService(self.session)._validate(data, employee)
         if employee is None:
             employee = Employee(**values)
@@ -56,7 +58,7 @@ class ProfileService:
             for key in OWN_FIELDS:
                 setattr(employee, key, values[key])
             employee.version += 1
-        audit(self.session, actor.id, 'employee', employee.id, 'own_profile_saved', {'fields': sorted(data)})
+        audit(self.session, actor.id, 'employee', employee.id, 'own_profile_saved', {'fields': sorted(data)},before=before)
         await self.session.flush()
         from app.services.notifications import NotificationPlanner
         await NotificationPlanner(self.session).plan()

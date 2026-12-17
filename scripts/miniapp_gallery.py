@@ -3,8 +3,7 @@ from html import escape
 from pathlib import Path
 import json
 
-def main():
-    root=Path('artifacts/miniapp')
+def main(root=Path('artifacts/miniapp')):
     root.mkdir(parents=True,exist_ok=True)
     files=sorted(p.name for p in root.glob('*.png'))
     figures=''.join(f'<figure><a href="{escape(name)}"><img loading="lazy" src="{escape(name)}" alt="{escape(name)}"></a><figcaption>{escape(name)}</figcaption></figure>' for name in files)
@@ -14,3 +13,4 @@ def main():
 
 if __name__=='__main__':
     main()
+    if Path('artifacts/admin-v2').exists():main(Path('artifacts/admin-v2'))

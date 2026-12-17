@@ -172,3 +172,7 @@ M2 frontend: Node 22.22.1 и npm 10.9.4; `cd frontend`, `npm ci`, `npm run dev`.
 
 ### Mini App (feature/miniapp)
 Добавлены интерфейсы сотрудника и руководителя, API и отдельные web/API процессы. Чат остаётся доступен. `MINIAPP_ENABLED=false` по умолчанию; без валидного HTTPS `MINIAPP_URL` кнопка в боте не добавляется. `MINIAPP_BOT_USERNAME` задаёт публичную ссылку бота, не секрет. После включения MenuButton настраивается однократно при старте polling, не по тикам планировщика. Рабочий HTTPS и релиз ещё не подключены; ручная приёмка обязательна. Порядок запуска, HTTPS тестового бота, снимки и отключение — [MINI_APP_RUN.md](docs/MINI_APP_RUN.md); приёмка — [MINI_APP_ACCEPTANCE.md](docs/MINI_APP_ACCEPTANCE.md).
+
+Работа над P0 Excel/admin audit (Issue #11) ведётся отдельно в
+`feature/miniapp-admin-v2`: [состояние реализации и оценка P1](docs/MINI_APP_ADMIN_V2.md).
+Ручная приёмка клиентов Telegram ещё ожидается; VPS/deploy не выполняются.

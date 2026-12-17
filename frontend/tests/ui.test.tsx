@@ -98,3 +98,38 @@ it("keeps only safe deep navigation while discarding Telegram launch parameters"
   );
   expect(cleanLaunchHash("#/evil?tgWebAppData=synthetic")).toBe("#/");
 });
+
+it("uses the private response filename and keeps credentials out of the download URL", async () => {
+  const { download, setToken } = await import("../src/lib/api");
+  vi.useFakeTimers();
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    value: vi.fn(() => "blob:synthetic"),
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    value: vi.fn(),
+  });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe("birthdai-wishes-2026-12-17.xlsx");
+    });
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response("synthetic", {
+        headers: {
+          "Content-Disposition":
+            'attachment; filename="birthdai-wishes-2026-12-17.xlsx"',
+        },
+      }),
+    );
+  setToken("synthetic-memory-only");
+  await download("/admin/excel/export/wishes");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/v1/admin/excel/export/wishes");
+  expect(click).toHaveBeenCalledOnce();
+  vi.runAllTimers();
+  setToken();
+  vi.useRealTimers();
+});

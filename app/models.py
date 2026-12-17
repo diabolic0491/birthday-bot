@@ -266,12 +266,19 @@ class ContributionTransaction(Base):
 
 class AuditLog(Base):
     __tablename__ = 'audit_logs'
+    __table_args__ = (Index('ix_audit_actor_time','actor_id','created_at','id'),Index('ix_audit_entity_time','entity','created_at','id'),Index('ix_audit_time','created_at','id'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
     collection_id: Mapped[int | None] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))
     entity: Mapped[str] = mapped_column(String(30))
     entity_id: Mapped[str] = mapped_column(String(80))
     action: Mapped[str] = mapped_column(String(40))
+    actor_name: Mapped[str | None] = mapped_column(String(220))
+    actor_role: Mapped[str | None] = mapped_column(String(20))
+    object_name: Mapped[str | None] = mapped_column(String(220))
+    source: Mapped[str] = mapped_column(String(20), server_default='unknown')
+    correlation_id: Mapped[str | None] = mapped_column(String(36))
+    result: Mapped[str] = mapped_column(String(20), server_default='success')
     details: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -301,6 +308,8 @@ class EmployeeImport(Base):
     token_digest: Mapped[str] = mapped_column(String(64), unique=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
     payload: Mapped[list[dict]] = mapped_column(JSONB)
+    mode: Mapped[str] = mapped_column(String(10), server_default='create')
+    review: Mapped[list[dict]] = mapped_column(JSONB, server_default='[]')
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -338,3 +347,16 @@ class ApiLaunch(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     count: Mapped[int] = mapped_column(Integer, server_default='1')
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class FileDelivery(Base):
+    __tablename__ = 'file_deliveries'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    session_digest: Mapped[str] = mapped_column(ForeignKey('api_sessions.digest', ondelete='CASCADE'))
+    parameters: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), server_default='pending')
+    reason: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

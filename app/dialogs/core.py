@@ -107,6 +107,7 @@ class DialogNavigation(BaseMiddleware):
                         from app.services.excel import ExcelService
                         try:
                             async with self.controller.sessions.begin() as session:
+                                session.info["audit_source"]="bot"
                                 service = ExcelService(session)
                                 _, _, _, token = await service.resume(event.from_user.id, private=event.chat.type == 'private')
                                 await service.confirm(event.from_user.id, token, private=True, cancel=True)
@@ -122,6 +123,7 @@ class DialogNavigation(BaseMiddleware):
                 from app.services.excel import ExcelService
                 try:
                     async with self.controller.sessions.begin() as session:
+                        session.info["audit_source"]="bot"
                         await ExcelService(session).authorize(event.from_user.id, private)
                 except AccessDenied:
                     await state.clear()
@@ -135,6 +137,7 @@ class DialogNavigation(BaseMiddleware):
             if active and isinstance(event, CallbackQuery) and not (event.data or '').startswith('dlg:'):
                 try:
                     async with self.controller.sessions.begin() as session:
+                        session.info["audit_source"]="bot"
                         await self.controller.forms[draft['form']].authorize(
                             session, event.from_user.id, True, draft)
                 except AccessDenied:
@@ -162,6 +165,7 @@ class DialogController:
         private = isinstance(message, Message) and message.chat.type == 'private' and message.chat.id == event.from_user.id
         try:
             async with self.sessions.begin() as session:
+                session.info["audit_source"]="bot"
                 session.info['bot'] = event.bot
                 actor = await AccessService(AccessRepository(session)).require(event.from_user.id, private=private)
                 from app.dialogs.overview import menu_text
@@ -177,6 +181,7 @@ class DialogController:
         private = isinstance(message, Message) and message.chat.type == 'private' and message.chat.id == event.from_user.id
         try:
             async with self.sessions.begin() as session:
+                session.info["audit_source"]="bot"
                 session.info['bot'] = event.bot
                 values, snapshot = await self.forms[name].initial(session, event.from_user.id, private, target)
             await state.set_state(DialogStates.active)
@@ -213,6 +218,7 @@ class DialogController:
         form = self.forms[draft['form']]
         fields = self.fields(form, draft)
         async with self.sessions.begin() as session:
+            session.info["audit_source"]="bot"
             session.info['bot'] = event.bot
             await form.authorize(session, event.from_user.id, True, draft)
             if draft['step'] == len(fields):
@@ -259,6 +265,7 @@ class DialogController:
         form = self.forms[draft['form']]
         try:
             async with self.sessions.begin() as session:
+                session.info["audit_source"]="bot"
                 session.info['bot'] = event.bot
                 await form.authorize(session, event.from_user.id, private, draft)
                 fields = self.fields(form, draft)

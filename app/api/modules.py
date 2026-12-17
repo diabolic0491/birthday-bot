@@ -5,7 +5,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 import hashlib
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, UploadFile, Form
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -102,6 +102,10 @@ class ImportOutput(BaseModel):
     names: list[str]
     errors: list[str]
     token: str | None
+    review_id: int | None = None
+    valid: int = 0
+    invalid: int = 0
+    mode: str = "create"
 
 class ImportResult(BaseModel):
     count: int | None
@@ -253,6 +257,8 @@ async def save_workday(data: WorkdayWrite,ctx: Admin):
 async def journal(ctx: Admin,kind: str=Query(default='notifications',pattern='^(notifications|audit)$'),page: int=Query(default=0,ge=0,le=10000)):
     zone=ZoneInfo((await ctx.service.reminders.repo.settings()).timezone)
     def stamp(value):
+        from datetime import datetime
+        if isinstance(value,str):value=datetime.fromisoformat(value)
         value=value.astimezone(zone)
         return format_date(value.date())+f' {value:%H:%M}'
     if kind=='audit':
@@ -268,21 +274,23 @@ def file_response(data,name):
     return Response(data,media_type=XLSX,headers={'Content-Disposition':f'attachment; filename="{name}.xlsx"','Cache-Control':'no-store'})
 
 @router.get('/staff/excel/template')
-async def template(ctx: Staff):
-    return file_response(await ExcelService(ctx.session).template(ctx.actor.telegram_id,private=True),'birthdai-template')
+async def template(ctx: Staff,mode: str=Query(default='create',pattern='^(create|update)$')):
+    return file_response(await ExcelService(ctx.session).template(ctx.actor.telegram_id,private=True,mode=mode),f'birthdai-template-{(await ctx.service.today())[0].isoformat()}')
 
 @router.get('/admin/excel/export/{kind}')
-async def export(kind: str,ctx: Admin,month: date | None=None):
-    if kind not in {'employees','events','calendar'}:
+async def export(kind: str,ctx: Admin,month: date | None=None,status: str=Query(default='all',pattern='^(active|archived|all)$'),
+                 department: str=Query(default='',max_length=200),start: date | None=None,end: date | None=None,compatible: bool=False):
+    if kind not in {'employees','events','calendar','wishes','audit'}:
         raise InvalidAction
-    return file_response(await ExcelService(ctx.session).export(ctx.actor.telegram_id,kind,private=True,month=month),'birthdai-'+kind)
+    return file_response(await ExcelService(ctx.session).export(ctx.actor.telegram_id,kind,private=True,month=month,status=status,department=department,start=start,end=end,compatible=compatible),f'birthdai-{kind}-{(await ctx.service.today())[0].isoformat()}')
 
 def import_summary(result):
+    if isinstance(result,dict):return result
     count,names,errors,token=result
     return dict(count=count,names=names,errors=errors,token=token)
 
 @router.post('/staff/excel/import/preview',response_model=ImportOutput)
-async def import_preview(ctx: Staff,file: Annotated[UploadFile,File()]):
+async def import_preview(ctx: Staff,file: Annotated[UploadFile,File()],mode: Annotated[str,Form(pattern='^(create|update)$')]='create'):
     if not file.filename or not file.filename.lower().endswith('.xlsx'):
         raise ApiError(400,'file_type','Выбери файл .xlsx.')
     content=await file.read(2*1024*1024+1)
@@ -290,13 +298,13 @@ async def import_preview(ctx: Staff,file: Annotated[UploadFile,File()]):
     if len(content)>2*1024*1024:
         raise ApiError(413,'too_large','Файл больше 2 МБ.')
     async def action():
-        return import_summary(await ExcelService(ctx.session).preview(ctx.actor.telegram_id,content,private=True))
-    return await ctx.once({'sha256':hashlib.sha256(content).hexdigest()},action,secret=True)
+        return import_summary(await ExcelService(ctx.session).preview_review(ctx.actor.telegram_id,content,private=True,mode=mode))
+    return await ctx.once({'sha256':hashlib.sha256(content).hexdigest(),'mode':mode},action,secret=True)
 
 @router.post('/staff/excel/import/resume',response_model=ImportOutput)
 async def import_resume(ctx: Staff):
     async def action():
-        return import_summary(await ExcelService(ctx.session).resume(ctx.actor.telegram_id,private=True))
+        return import_summary(await ExcelService(ctx.session).resume_review(ctx.actor.telegram_id,private=True))
     return await ctx.once({},action,secret=True)
 
 @router.post('/staff/excel/import/confirm',response_model=ImportResult)
@@ -313,3 +321,111 @@ class DatePreview(BaseModel):
 @router.get('/staff/date',response_model=DatePreview)
 async def date_preview(day: date,ctx: Staff):
     return {'display_date':format_date(day)}
+
+
+class ReviewRow(BaseModel):
+    number: int
+    employee_id: int | None
+    before: dict | None
+    after: dict | None
+    errors: list[str]
+class ReviewOutput(ImportOutput):
+    items: list[ReviewRow]
+    page: int
+    has_more: bool
+
+@router.get('/staff/excel/import/review/{identifier}',response_model=ReviewOutput)
+async def review_import(identifier: int,ctx: Staff,page: int=Query(default=0,ge=0,le=10000)):
+    return await ExcelService(ctx.session).review(ctx.actor.telegram_id,identifier,private=True,page=page)
+
+class AuditEntry(BaseModel):
+    id: int
+    actor_id: int | None
+    actor_name: str | None
+    actor_role: str | None
+    entity: str
+    entity_id: str
+    object_name: str | None
+    action: str
+    result: str
+    source: str
+    correlation_id: str | None
+    created_at: str
+    display_date: str
+    details: dict
+
+@router.get('/admin/audit',response_model=Page[AuditEntry])
+async def audit_entries(ctx: Admin,page: int=Query(default=0,ge=0,le=10000),q: str=Query(default='',max_length=100),
+    start: date | None=None,end: date | None=None,actor: int | None=Query(default=None,ge=1),action: str | None=Query(default=None,max_length=40),
+    entity: str | None=Query(default=None,max_length=80),result: str | None=Query(default=None,max_length=20),source: str | None=Query(default=None,max_length=20)):
+    return await AuditService(ctx.session).action_rows(ctx.actor.telegram_id,private=True,page=page,q=q,start=start,end=end,actor=actor,action=action,entity=entity,result=result,source=source)
+
+@router.get('/admin/audit/{identifier}',response_model=AuditEntry)
+async def audit_entry(identifier: int,ctx: Admin):
+    return await AuditService(ctx.session).detail(ctx.actor.telegram_id,identifier,private=True)
+
+class DeliveryEntry(BaseModel):
+    id: int
+    kind: str
+    event_id: int | None
+    employee_id: int | None
+    object_name: str | None
+    recipient_id: int
+    recipient_user_id: int | None
+    recipient_name: str | None=None
+    due_at: str
+    sent_at: str | None
+    scheduled_display: str
+    sent_display: str | None
+    status: str
+    attempts: int
+    reason: str | None
+    uncertain: bool
+    audit_id: int | None
+
+@router.get('/admin/notification-log',response_model=Page[DeliveryEntry])
+async def delivery_entries(ctx: Admin,page: int=Query(default=0,ge=0,le=10000),q: str=Query(default='',max_length=100),
+    start: date | None=None,end: date | None=None,actor: int | None=Query(default=None,ge=1),action: str | None=Query(default=None,max_length=40),
+    entity: str | None=Query(default=None,max_length=80),result: str | None=Query(default=None,max_length=20)):
+    return await AuditService(ctx.session).deliveries(ctx.actor.telegram_id,private=True,page=page,q=q,start=start,end=end,actor=actor,action=action,entity=entity,result=result)
+
+
+from app.api.schemas import Input
+from pydantic import Field,StrictBool
+class FileRequest(Input):
+    kind: str=Field(pattern='^(template|employees|events|calendar|wishes|audit)$')
+    mode: str=Field(default='create',pattern='^(create|update)$')
+    status: str=Field(default='all',pattern='^(active|archived|all)$')
+    department: str=Field(default='',max_length=200)
+    start: date | None=None
+    end: date | None=None
+    month: date | None=None
+    compatible: StrictBool=False
+class FileJob(BaseModel):
+    id: int
+    status: str
+    reason: str | None=None
+
+@router.post('/staff/file-deliveries',response_model=FileJob)
+async def queue_file(data: FileRequest,ctx: Staff):
+    from app.services.file_delivery import FileDeliveryService
+    parameters=data.model_dump(mode='json',exclude_none=True)
+    if parameters['kind']!='template':parameters.pop('mode')
+    service=FileDeliveryService(ctx.session)
+    await service.require(ctx.actor.telegram_id,parameters)
+    async def action():
+        identifier=await service.queue(ctx.actor.telegram_id,ctx.login,parameters)
+        return {'id':identifier,'status':'pending'}
+    return await ctx.once(parameters,action)
+
+@router.get('/staff/file-deliveries/{identifier}',response_model=FileJob)
+async def file_job(identifier: int,ctx: Staff):
+    from app.services.file_delivery import FileDeliveryService
+    row=await FileDeliveryService(ctx.session).get(ctx.actor.telegram_id,identifier)
+    return dict(id=row.id,status=('expired' if row.status=='pending' and row.expires_at<=await ctx.service.employees.access_repo.now() else row.status),reason=row.reason)
+
+
+@router.delete('/staff/excel/import/review/{identifier}',response_model=OkOutput)
+async def cancel_review_import(identifier: int,ctx: Staff):
+    async def action():return await ExcelService(ctx.session).cancel_review(ctx.actor.telegram_id,identifier,private=True)
+    return await ctx.once({},action)

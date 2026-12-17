@@ -17,7 +17,7 @@ for (const theme of ["light", "dark"] as const) {
       ["S12-recipients", "/staff/recipients", "Получатели"],
       ["S12-workdays", "/staff/workdays", "Рабочие дни"],
       ["S12-journal", "/staff/journal", "Журнал и аудит"],
-      ["S13", "/staff/excel", "Excel"],
+      ["S13", "/staff/excel", "Импорт и экспорт"],
       ["S14", "/profile", "Мой профиль"],
     ] as const) {
       await page.goto("/#" + route);
@@ -85,7 +85,7 @@ test("manager gets four tabs and no admin settings", async ({ page }) => {
     page.getByRole("navigation", { name: "Разделы" }).getByRole("link"),
   ).toHaveCount(4);
   await page.getByRole("link", { name: "Настройки", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Импорт Excel" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Импорт и экспорт" })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Доступ", exact: true }),
   ).toHaveCount(0);
@@ -107,11 +107,11 @@ test("Excel template download and real import preview confirmation", async ({
     .setInputFiles(resolve("../artifacts/e2e-import.xlsx"));
   await page.getByRole("button", { name: "Проверить файл" }).click();
   await expect(
-    page.getByRole("heading", { name: "Проверка файла" }),
+    page.getByRole("heading", { name: "Предпросмотр импорта" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Проверить импорт" }).click();
+  await page.getByRole("button", { name: "Подтвердить импорт" }).click();
   await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
   await expect(
-    page.getByRole("status").filter({ hasText: "Добавлено: 1" }),
+    page.getByRole("status").filter({ hasText: "Обработано: 1" }),
   ).toBeVisible();
 });

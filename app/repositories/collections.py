@@ -45,6 +45,6 @@ class CollectionRepository:
         ))
 
 
-def audit(session, actor_id, entity, entity_id, action, details=None, collection_id=None):
-    session.add(AuditLog(actor_id=actor_id, entity=entity, entity_id=str(entity_id), action=action,
-                         details=details or {}, collection_id=collection_id))
+def audit(session, actor_id, entity, entity_id, action, details=None, collection_id=None, **snapshots):
+    from app.audit import record
+    return record(session,actor_id,entity,entity_id,action,details,collection_id,**snapshots)

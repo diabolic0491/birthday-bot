@@ -1,3 +1,4 @@
+from app.audit import snapshot
 import re
 
 from sqlalchemy import select
@@ -139,17 +140,19 @@ class WishlistService:
     async def update(self, actor_id, item_id, data, *, private):
         actor = await self._authorize(actor_id, private, True)
         item, employee = await self._item(actor, item_id, write=True)
+        before=snapshot(item)
         for key, value in wishlist_values(data, item).items():
             setattr(item, key, value)
         item.updated_at = await self.access_repo.now()
         employee.version += 1
-        audit(self.session, actor.id, 'wishlist', item.id, 'updated', {'fields': sorted(data)})
+        audit(self.session, actor.id, 'wishlist', item.id, 'updated', {'fields': sorted(data)},before=before)
         await self.session.flush()
 
     async def delete(self, actor_id, item_id, *, private):
         actor = await self._authorize(actor_id, private, True)
         item, employee = await self._item(actor, item_id, write=True)
         employee.version += 1
+        before=snapshot(item)
         await self.session.delete(item)
-        audit(self.session, actor.id, 'wishlist', item.id, 'deleted')
+        audit(self.session, actor.id, 'wishlist', item.id, 'deleted',before=before)
         await self.session.flush()

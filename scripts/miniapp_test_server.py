@@ -56,6 +56,8 @@ async def main():
             await ReminderService(session).started(10004,private=True)
             await ReminderService(session).assign(10001,10004,True,private=True)
             await CalendarService(session).save(10001,{'title':'Встреча команды','starts_on':today+timedelta(days=2),'location':'Офис','days':[1,0]},private=True)
+            from app.services.notifications import NotificationPlanner
+            await NotificationPlanner(session).plan()
         from app.excel import HEADERS, workbook_bytes
         Path('artifacts').mkdir(exist_ok=True)
         Path('artifacts/e2e-import.xlsx').write_bytes(workbook_bytes(HEADERS,[['Тестовая','Табличная',None,15,6]]))

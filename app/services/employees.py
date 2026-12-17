@@ -1,3 +1,4 @@
+from app.audit import snapshot
 import hashlib
 import re
 import secrets
@@ -117,13 +118,21 @@ class EmployeeService:
     async def update(self, actor_id, employee_id, data, *, private):
         actor = await self._authorize(actor_id, private, write=True)
         employee = await self._get(employee_id)
+        before = snapshot(employee)
+        if 'telegram_id' in data:
+            linked=await self.access_repo.employee_user(employee.id)
+            before['linked_user_id']=linked.id if linked else None
         values = self._validate(data, employee)
         if 'telegram_id' in data:
             await self._link(actor, employee, data['telegram_id'])
         for key, value in values.items():
             setattr(employee, key, value)
         employee.version += 1
-        audit(self.session, actor.id, 'employee', employee.id, 'updated', {'fields': sorted(data)})
+        after=snapshot(employee)
+        if 'telegram_id' in data:
+            linked=await self.access_repo.employee_user(employee.id)
+            after['linked_user_id']=linked.id if linked else None
+        audit(self.session, actor.id, 'employee', employee.id, 'updated', {'fields': sorted(data)},before=before,after=after)
         await self.session.flush()
         return employee
 
@@ -152,6 +161,7 @@ class EmployeeService:
             raise InvalidAction
         employee = await self._get(employee_id)
         user = await self.access_repo.employee_user(employee_id)
+        before=snapshot(employee)
         if employee.is_active != active and user and user.role == Role.ADMIN and actor.role != Role.ADMIN:
             raise AccessDenied
         if employee.is_active and not active:
@@ -161,7 +171,7 @@ class EmployeeService:
                 user.access_epoch += 1
             employee.is_active = active
             employee.version += 1
-            audit(self.session, actor.id, 'employee', employee.id, 'restored' if active else 'archived')
+            audit(self.session, actor.id, 'employee', employee.id, 'restored' if active else 'archived',before=before)
         await self.session.flush()
         from app.repositories.notifications import NotificationRepository
         await NotificationRepository(self.session).suppress_forbidden()
@@ -206,8 +216,9 @@ class EmployeeService:
             raise InvalidAction
         await self._deletable(employee.id)
         await self._protect_admin(await self.access_repo.employee_user(employee.id))
+        before=snapshot(employee)
         await self.repo.delete(employee, await self.access_repo.now())
-        audit(self.session, actor.id, 'employee', employee.id, 'deleted')
+        audit(self.session, actor.id, 'employee', employee.id, 'deleted',before=before)
         from app.repositories.notifications import NotificationRepository
         await self.session.flush()
         await NotificationRepository(self.session).suppress_forbidden()

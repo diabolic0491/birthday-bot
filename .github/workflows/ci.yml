@@ -73,6 +73,7 @@ jobs:
           name: miniapp-synthetic-screens-and-report
           path: |
             artifacts/miniapp/
+            artifacts/admin-v2/
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 14

@@ -15,6 +15,7 @@ async def execute(sessions, event, action, roles=None, *, disable_preview=False)
                and message.chat.id == actor_id)
     try:
         async with sessions.begin() as session:
+            session.info["audit_source"]="bot"
             service = AccessService(AccessRepository(session))
             if roles is not False:
                 await service.require(actor_id, private=private, roles=roles)
