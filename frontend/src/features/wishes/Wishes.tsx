@@ -1,3 +1,4 @@
+import { invalidateDomain } from "../../lib/invalidation";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
@@ -164,7 +165,7 @@ function WishFields({
   const done = async (message: string) => {
     setDirty(false);
     form.reset(form.getValues());
-    await cache.invalidateQueries();
+    await invalidateDomain(cache, "wishes");
     successHaptic();
     notify(message);
     navigate(owner ? `/staff/employees/${owner}` : "/wishes", {

@@ -4,6 +4,33 @@ import { MemoryRouter } from "react-router-dom";
 import { Button, EmptyState, ThemeRow } from "../src/components/ui";
 import { applyTheme } from "../src/lib/telegram";
 import { profilePayload } from "../src/features/profile/Profile";
+import { QueryClient } from "@tanstack/react-query";
+import { invalidateDomain } from "../src/lib/invalidation";
+import { syncViewport } from "../src/lib/telegram";
+
+it("invalidates affected domains while preserving filter memory and unrelated screens", async () => {
+  const cache = new QueryClient();
+  cache.setQueryData(["dashboard"], { active: 1 });
+  cache.setQueryData(["wishes", "own", 0], []);
+  cache.setQueryData(["schedule"], { hour: 9 });
+  cache.setQueryData(["view-state", "employees"], "department=Пример");
+  await invalidateDomain(cache, "wishes");
+  expect(cache.getQueryState(["dashboard"])?.isInvalidated).toBe(true);
+  expect(cache.getQueryState(["wishes", "own", 0])?.isInvalidated).toBe(true);
+  expect(cache.getQueryState(["schedule"])?.isInvalidated).toBe(false);
+  expect(cache.getQueryData(["view-state", "employees"])).toBe("department=Пример");
+  cache.clear();
+  expect(cache.getQueryData(["view-state", "employees"])).toBeUndefined();
+});
+
+it("uses Telegram safe areas and stable viewport without persisting user data", () => {
+  window.Telegram = { WebApp: { initData: "", ready: vi.fn(), viewportStableHeight: 700,
+    safeAreaInset: { top: 24, bottom: 20 }, contentSafeAreaInset: { top: 40, bottom: 16 } } };
+  syncViewport();
+  expect(document.documentElement.style.getPropertyValue("--safe-top")).toContain("40px");
+  expect(document.documentElement.style.getPropertyValue("--safe-bottom")).toContain("20px");
+  expect(document.documentElement.style.getPropertyValue("--viewport-height")).toBe("700px");
+});
 
 describe("BirthdAI components", () => {
   it("blocks duplicate submission during request", () => {

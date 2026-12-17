@@ -513,6 +513,18 @@ label:has(> input[type="checkbox"]) {
 .calendar-grid button {
   font-variant-numeric: tabular-nums;
 }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 16px;
+}
+.metrics dt { font-size: 13px; }
+.metrics dd { margin: 4px 0 0; font-size: 28px; font-weight: 600; }
+.quick-actions { display: grid; gap: 12px; margin-bottom: 20px; }
+.filter-grid { display: grid; gap: 0 12px; }
+.filter-grid select { min-width: 0; max-width: 100%; }
+@media (min-width: 430px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 350px) {
   .calendar-grid button {
     min-height: 40px;

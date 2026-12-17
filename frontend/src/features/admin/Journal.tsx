@@ -126,7 +126,8 @@ const displayValue = (v: unknown, known = true): string => {
   return String(v);
 };
 const label = (v: string) => names[v] || v;
-function Changes({ row }: { row: S["AuditEntry"] }) {
+export const auditLabel = label;
+export function Changes({ row }: { row: S["AuditEntry"] }) {
   const before = row.details.before as
     | Record<string, unknown>
     | null

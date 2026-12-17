@@ -10,12 +10,30 @@ class EmployeeRepository:
     async def get(self, employee_id):
         return await self.session.get(Employee, employee_id, populate_existing=True)
 
-    async def search(self, query, status, page, page_size, exclude_id=None):
+    @staticmethod
+    def duplicate_ids():
+        # Candidates only: same normalized name and birthday, never automatic merge.
+        ranked = select(Employee.id, func.count().over(partition_by=(
+            func.lower(func.btrim(Employee.first_name)), func.lower(func.btrim(Employee.last_name)),
+            Employee.birth_day, Employee.birth_month,
+        )).label('matches')).subquery()
+        return select(ranked.c.id).where(ranked.c.matches > 1)
+
+    async def departments(self):
+        return list(await self.session.scalars(select(Employee.department).where(
+            Employee.department.is_not(None)).distinct().order_by(Employee.department)))
+
+    async def search(self, query, status, page, page_size, exclude_id=None, *,
+                     department=None, sort='name', duplicates=False):
         filters = []
         if exclude_id is not None:
             filters.append(Employee.id != exclude_id)
         if status != 'all':
             filters.append(Employee.is_active.is_(status == 'active'))
+        if department is not None:
+            filters.append(Employee.department == department)
+        if duplicates:
+            filters.append(Employee.id.in_(self.duplicate_ids()))
         for term in query.split():
             filters.append(or_(*(
                 column.icontains(term, autoescape=True) for column in (
@@ -24,9 +42,15 @@ class EmployeeRepository:
                 )
             )))
         total = await self.session.scalar(select(func.count()).select_from(Employee).where(*filters))
+        orders = {
+            'name': (Employee.last_name, Employee.first_name, Employee.id),
+            'name_desc': (Employee.last_name.desc(), Employee.first_name.desc(), Employee.id.desc()),
+            'department': (Employee.department.asc().nulls_last(), Employee.last_name, Employee.first_name, Employee.id),
+            'hired': (Employee.hired_on.desc().nulls_last(), Employee.last_name, Employee.first_name, Employee.id),
+        }
         rows = await self.session.scalars(
             select(Employee).where(*filters)
-            .order_by(Employee.last_name, Employee.first_name, Employee.id)
+            .order_by(*orders[sort])
             .offset(page * page_size).limit(page_size)
         )
         return list(rows), total

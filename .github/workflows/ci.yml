@@ -74,6 +74,7 @@ jobs:
           path: |
             artifacts/miniapp/
             artifacts/admin-v2/
+            artifacts/admin-p1/
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 14

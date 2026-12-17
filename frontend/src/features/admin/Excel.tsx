@@ -1,3 +1,4 @@
+import { invalidateDomain } from "../../lib/invalidation";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, download } from "../../lib/api";
@@ -109,7 +110,7 @@ export function Excel() {
         setConfirm(undefined);
         setDirty(false);
         key.current = crypto.randomUUID();
-        await cache.invalidateQueries();
+        await invalidateDomain(cache, "employees");
         notify(
           operation === "cancel"
             ? "Импорт отменён"

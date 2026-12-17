@@ -10,7 +10,7 @@ from app.api.errors import conflict, ApiError
 from app.api.schemas import (Page, EmployeeWrite, EmployeePatch, WishWrite, WishPatch, WishOutput,
     VersionInput, Confirmation, LinkWrite, InvitationWrite, AccessWrite)
 from app.api.staff_schemas import (BirthdayOutput, EmployeeDetail, InvitationCreated, InvitationOutput,
-    OkOutput, OverviewOutput, TokenOutput, UserOutput)
+    OkOutput, OverviewOutput, TokenOutput, UserOutput, EmployeeList, DashboardOutput)
 from app.dates import format_date, next_birthday
 from app.models import Employee, Invitation, Role, User
 from app.repositories.dialog_choices import DialogChoiceRepository
@@ -57,8 +57,21 @@ async def overview(ctx: Staff):
     today, policy = await ctx.service.today()
     people = await EventRepository(ctx.session).birthdays()
     people.sort(key=lambda p: (next_birthday(p.birth_day,p.birth_month,today,policy),p.last_name,p.first_name,p.id))
-    return dict(items=[await ctx.service.employee(p.id) for p in people[:3]],
+    ids = [p.id for p in people[:3]]
+    rows = {p.id: p for p in await ctx.session.scalars(select(Employee).where(Employee.id.in_(ids)))}
+    return dict(items=[await ctx.service.employee_projection(rows[i]) for i in ids],
                 local_date=today.isoformat(), display_date=format_date(today))
+
+
+@router.get('/staff/dashboard', response_model=DashboardOutput)
+async def dashboard(ctx: Staff):
+    from app.services.dashboard import DashboardService
+    return await DashboardService(ctx.session).overview(ctx.actor.telegram_id, private=True)
+
+
+@router.get('/staff/employee-departments', response_model=list[str])
+async def departments(ctx: Staff):
+    return await ctx.service.employees.departments(ctx.actor.telegram_id, private=True)
 
 
 @router.get('/staff/birthdays', response_model=Page[BirthdayOutput])
@@ -68,12 +81,16 @@ async def birthdays(ctx: Staff, mode: str = Query(default='upcoming', pattern='^
     return await ctx.service.birthdays(mode, day, page)
 
 
-@router.get('/staff/employees', response_model=Page[BirthdayOutput])
+@router.get('/staff/employees', response_model=EmployeeList)
 async def employees(ctx: Staff, q: str = Query(default='',max_length=100),
                     status: str = Query(default='active',pattern='^(active|archived|all)$'),
-                    page: int = Query(default=0,ge=0,le=10000)):
-    people,total = await ctx.service.employees.search(ctx.actor.telegram_id,private=True,query=q,status=status,page=page)
-    return dict(items=[await ctx.service.employee(p.id) for p in people],page=page,has_more=(page+1)*8<total)
+                    page: int = Query(default=0,ge=0,le=10000),
+                    department: str | None = Query(default=None,min_length=1,max_length=200),
+                    sort: str = Query(default='name',pattern='^(name|name_desc|department|hired)$'),
+                    duplicates: bool = False):
+    people,total = await ctx.service.employees.search(ctx.actor.telegram_id,private=True,query=q,status=status,page=page,
+        department=department,sort=sort,duplicates=duplicates)
+    return dict(items=[await ctx.service.employee_projection(p) for p in people],total=total,page=page,has_more=(page+1)*8<total)
 
 
 @router.post('/staff/employees', response_model=EmployeeDetail)

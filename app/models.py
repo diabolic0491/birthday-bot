@@ -28,6 +28,7 @@ def role_column():
 class Employee(Base):
     __tablename__ = 'employees'
     __table_args__ = (
+        Index('ix_employee_status_name', 'is_active', 'last_name', 'first_name', 'id'),
         CheckConstraint('birth_month BETWEEN 1 AND 12', name='birth_month_range'),
         CheckConstraint(
             'birth_day BETWEEN 1 AND CASE WHEN birth_month = 2 THEN 29 '
@@ -266,7 +267,7 @@ class ContributionTransaction(Base):
 
 class AuditLog(Base):
     __tablename__ = 'audit_logs'
-    __table_args__ = (Index('ix_audit_actor_time','actor_id','created_at','id'),Index('ix_audit_entity_time','entity','created_at','id'),Index('ix_audit_time','created_at','id'))
+    __table_args__ = (Index('ix_audit_actor_time','actor_id','created_at','id'),Index('ix_audit_entity_time','entity','created_at','id'),Index('ix_audit_time','created_at','id'),Index('ix_audit_object_id','entity','entity_id','id'))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
     collection_id: Mapped[int | None] = mapped_column(ForeignKey('collections.id', ondelete='RESTRICT'))

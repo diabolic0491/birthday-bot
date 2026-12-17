@@ -357,8 +357,9 @@ class AuditEntry(BaseModel):
 @router.get('/admin/audit',response_model=Page[AuditEntry])
 async def audit_entries(ctx: Admin,page: int=Query(default=0,ge=0,le=10000),q: str=Query(default='',max_length=100),
     start: date | None=None,end: date | None=None,actor: int | None=Query(default=None,ge=1),action: str | None=Query(default=None,max_length=40),
-    entity: str | None=Query(default=None,max_length=80),result: str | None=Query(default=None,max_length=20),source: str | None=Query(default=None,max_length=20)):
-    return await AuditService(ctx.session).action_rows(ctx.actor.telegram_id,private=True,page=page,q=q,start=start,end=end,actor=actor,action=action,entity=entity,result=result,source=source)
+    entity: str | None=Query(default=None,max_length=80),result: str | None=Query(default=None,max_length=20),source: str | None=Query(default=None,max_length=20),
+    entity_id: str | None=Query(default=None,min_length=1,max_length=80)):
+    return await AuditService(ctx.session).action_rows(ctx.actor.telegram_id,private=True,page=page,q=q,start=start,end=end,actor=actor,action=action,entity=entity,result=result,source=source,entity_id=entity_id)
 
 @router.get('/admin/audit/{identifier}',response_model=AuditEntry)
 async def audit_entry(identifier: int,ctx: Admin):

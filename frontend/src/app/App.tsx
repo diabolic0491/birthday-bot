@@ -45,8 +45,11 @@ import {
   Skeleton,
   Toast,
 } from "../components/ui";
-import { ProfileEditor, ProfilePage } from "../features/profile/Profile";
-import { WishEditor, WishList } from "../features/wishes/Wishes";
+const ProfileEditor = lazy(() => import("../features/profile/Profile").then(m => ({ default: m.ProfileEditor })));
+const ProfilePage = lazy(() => import("../features/profile/Profile").then(m => ({ default: m.ProfilePage })));
+const WishEditor = lazy(() => import("../features/wishes/Wishes").then(m => ({ default: m.WishEditor })));
+const WishList = lazy(() => import("../features/wishes/Wishes").then(m => ({ default: m.WishList })));
+const EmployeeHistory = lazy(() => import("../features/admin/EmployeeHistory").then(m => ({ default: m.EmployeeHistory })));
 const StaffHome = lazy(() =>
   import("../features/staff/Staff").then((m) => ({ default: m.StaffHome })),
 );
@@ -248,7 +251,7 @@ function RootGuard() {
     ];
     if (
       me.role !== "admin" &&
-      (adminOnly.includes(path) || path.endsWith("/link"))
+      (adminOnly.includes(path) || path.endsWith("/link") || path.endsWith("/history"))
     )
       return <Navigate to="/staff/settings" replace />;
     if (
@@ -289,6 +292,7 @@ const router = createHashRouter([
       { path: "/staff/employees/:id", element: <EmployeeCard /> },
       { path: "/staff/employees/:id/edit", element: <EmployeeEditor /> },
       { path: "/staff/employees/:id/link", element: <LinkEditor /> },
+      { path: "/staff/employees/:id/history", element: <EmployeeHistory /> },
       { path: "/staff/invitations/new", element: <InviteEditor /> },
       { path: "/staff/events/new", element: <EventEditor /> },
       { path: "/staff/events/:id", element: <EventCard /> },

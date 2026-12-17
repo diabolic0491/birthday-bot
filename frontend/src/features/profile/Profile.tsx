@@ -1,3 +1,4 @@
+import { invalidateDomain } from "../../lib/invalidation";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -195,7 +196,7 @@ function ProfileFields({
     onSuccess: async (saved) => {
       setDirty(false);
       form.reset(form.getValues());
-      await cache.invalidateQueries();
+      await invalidateDomain(cache, "employees");
       successHaptic();
       notify("Профиль сохранён");
       navigate(
