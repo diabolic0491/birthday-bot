@@ -34,5 +34,8 @@ async def context(request: Request):
             rate_key = 'actor:' + digest(str(actor.id))
         await rate_limit(sessions, rate_key, 60)
     async with sessions.begin() as session:
+        session.info["audit_source"]="miniapp"
         actor, login = await authenticate(session, authorization)
+        request.state.audit_actor=actor.id
+        request.state.audit_snapshot=session.info.get("audit_actors",{})
         yield Context(session, actor, login, request)

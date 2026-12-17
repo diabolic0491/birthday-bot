@@ -1,3 +1,4 @@
+from app.audit import snapshot
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, time, timedelta
@@ -77,6 +78,7 @@ class CalendarService:
             raise InvalidAction
         creating = identifier is None
         event = CorporateEvent(responsible_id=actor.id) if creating else await self._event(identifier)
+        before=snapshot(event) if not creating else None
         for key in ('title', 'location'):
             value = data.get(key, getattr(event, key))
             if value is None and key == 'location':
@@ -128,15 +130,16 @@ class CalendarService:
         if 'recipients' in data:
             await self.repo.replace_audience(event.id, set(data['recipients'] or []))
         audit(self.session, actor.id, 'event', event.id, 'created' if creating else 'updated',
-              {'fields': sorted(data)})
+              {'fields': sorted(data)},before=before)
         return event.id
 
     async def cancel(self, actor_id, identifier, *, private):
         actor = await self._staff(actor_id, private, write=True)
         event = await self._event(identifier)
+        before=snapshot(event)
         event.cancelled = True
         event.version += 1
-        audit(self.session, actor.id, 'event', event.id, 'cancelled')
+        audit(self.session, actor.id, 'event', event.id, 'cancelled',before=before)
 
     async def entries(self, start, end, policy, *, recipient_id, staff=False, kind='all'):
         """Internal projection shared by authorized calendar reads and the scheduler."""

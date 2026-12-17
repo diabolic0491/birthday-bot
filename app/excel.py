@@ -18,6 +18,7 @@ MAX_EXPANDED = 10 * 1024 * 1024
 MAX_ROWS = 1000
 HEADERS = ('имя', 'фамилия', 'отчество', 'день', 'месяц', 'год', 'отдел',
            'должность', 'дата_приёма', 'комментарий', 'telegram_id')
+UPDATE_HEADERS = ('id', 'ревизия', *HEADERS, 'очистить')
 FIELDS = ('first_name', 'last_name', 'patronymic', 'birth_day', 'birth_month', 'birth_year',
           'department', 'position', 'hired_on', 'comment', 'telegram_id')
 
@@ -56,7 +57,11 @@ def workbook_bytes(headers, rows, *, title='Данные'):
     return output.getvalue()
 
 
-def read_employees(content):
+def read_employees(content, *, mode="create", review=False):
+    if mode not in {"create","update"}:
+        raise ExcelError
+    headers = HEADERS if mode=="create" else UPDATE_HEADERS
+    fields = FIELDS if mode=="create" else ("id","version",*FIELDS,"clear")
     if not isinstance(content, bytes) or not 0 < len(content) <= MAX_BYTES:
         raise ExcelError
     try:
@@ -79,7 +84,7 @@ def read_employees(content):
                                 raise ExcelError
                             if tag == 'c':
                                 coordinate = node.attrib.get('r', '')
-                                if not re.fullmatch(r'[A-K][1-9][0-9]{0,3}', coordinate):
+                                if not re.fullmatch((r'[A-K][1-9][0-9]{0,3}' if mode=='create' else r'[A-N][1-9][0-9]{0,3}'), coordinate):
                                     raise ExcelError
                                 if int(coordinate[1:]) > MAX_ROWS + 1:
                                     raise ExcelError
@@ -92,37 +97,41 @@ def read_employees(content):
             sheet.reset_dimensions()
             rows = []
             for index, cells in enumerate(sheet.iter_rows(), start=1):
-                if index > MAX_ROWS + 1 or len(cells) > len(HEADERS):
+                if index > MAX_ROWS + 1 or len(cells) > len(headers):
                     raise ExcelError
                 if any(cell.data_type in ('f', 'e') for cell in cells):
                     raise ExcelError
                 values = [cell.value for cell in cells]
-                values += [None] * (len(HEADERS) - len(values))
+                values += [None] * (len(headers) - len(values))
                 if index == 1:
-                    if tuple(values) != HEADERS:
+                    if tuple(values) != headers:
                         raise ExcelError
                     continue
                 if all(value is None for value in values):
                     continue
                 data = {}
-                for field, value in zip(FIELDS, values):
-                    if value is None:
-                        continue
-                    if field == 'telegram_id' and isinstance(value, str) and re.fullmatch('[0-9]{1,19}', value):
-                        value = int(value)
-                    if field in ('birth_day', 'birth_month', 'birth_year', 'telegram_id'):
-                        if type(value) is not int:
+                try:
+                    for field, value in zip(fields, values):
+                        if value is None:
+                            continue
+                        if field == 'telegram_id' and isinstance(value, str) and re.fullmatch('[0-9]{1,19}', value):
+                            value = int(value)
+                        if field in ('id','version','birth_day', 'birth_month', 'birth_year', 'telegram_id'):
+                            if type(value) is not int:
+                                raise ExcelError
+                        elif field == 'hired_on':
+                            if isinstance(value, datetime):
+                                value = value.date()
+                            if type(value) is date:
+                                value = value.isoformat()
+                            else:
+                                value = datetime.strptime(value, '%d.%m.%Y').date().isoformat()
+                        elif not isinstance(value, str) or len(value) > 1000:
                             raise ExcelError
-                    elif field == 'hired_on':
-                        if isinstance(value, datetime):
-                            value = value.date()
-                        if type(value) is date:
-                            value = value.isoformat()
-                        else:
-                            value = datetime.strptime(value, '%d.%m.%Y').date().isoformat()
-                    elif not isinstance(value, str) or len(value) > 1000:
-                        raise ExcelError
-                    data[field] = value
+                        data[field] = value
+                except (ExcelError,ValueError,TypeError):
+                    if not review: raise ExcelError from None
+                    data={"_error":"Неверный тип или формат ячейки."}
                 rows.append((index, data))
             if not rows:
                 raise ExcelError

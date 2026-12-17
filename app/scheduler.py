@@ -27,7 +27,15 @@ class NotificationScheduler:
         self.tasks.add(task)
         try:
             async with self.sessions.begin() as session:
+                session.info["audit_source"]="system"
                 await NotificationPlanner(session).plan()
+            from app.services.file_delivery import FileDeliveryWorker
+            async def document(chat,data,name):
+                from aiogram.types import BufferedInputFile
+                await self.bot.send_document(chat,BufferedInputFile(data,filename=name))
+            files=FileDeliveryWorker(self.sessions,document)
+            for _ in range(5):
+                if not await files.run_one():break
             worker = NotificationWorker(self.sessions, self.send)
             for _ in range(100):
                 if not await worker.run_one():

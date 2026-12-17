@@ -68,6 +68,20 @@ def create_app(settings=None, sessions=None):
         except Exception:
             logging.getLogger(__name__).error('API request failed')  # Never traceback/body/credentials.
             response = error(503, 'unavailable', 'Не удалось выполнить запрос. Попробуй позже.')
+        if request.url.path.startswith('/api/') and response.status_code in {401,403,429}:
+            # Separate transaction after rollback; only verified identity and fixed reason.
+            # Bound noisy denial samples without persisting payloads or credentials.
+            try:
+                from app.audit import record
+                from app.api.auth import digest
+                await rate_limit(sessions,'security:'+digest(request.client.host if request.client else 'unknown'),8)
+                async with sessions.begin() as audit_session:
+                    audit_session.info['audit_source']='miniapp'
+                    audit_session.info['audit_actors']=getattr(request.state,'audit_snapshot',{})
+                    record(audit_session,getattr(request.state,'audit_actor',None),'security','api',
+                        {401:'session_denied',403:'access_denied',429:'rate_denied'}[response.status_code],result='denied')
+            except Exception:
+                pass # No sensitive exception/log output and no failure of the original response.
         response.headers.update({'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
                                  'X-Content-Type-Options': 'nosniff'})
         return response

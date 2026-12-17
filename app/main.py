@@ -13,7 +13,7 @@ async def main():
     settings = Settings()
     if not settings.admin_telegram_ids or any(i <= 0 for i in settings.admin_telegram_ids):
         raise RuntimeError('Set positive ADMIN_TELEGRAM_IDS before startup')
-    engine, sessions = create_database(settings.database_url)
+    engine, sessions = create_database(settings.database_url, audit_source="bot")
     try:
         async with sessions.begin() as session:
             revision = await session.scalar(text('SELECT version_num FROM alembic_version'))

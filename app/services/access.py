@@ -42,6 +42,9 @@ class AccessService:
                 raise AccessDenied
         if roles is not None and user.role not in roles:
             raise AccessDenied
+        person=employee if user.employee_id is not None else None
+        self.repo.session.info.setdefault('audit_actors',{}).setdefault(user.id,dict(
+            name=(f'{person.first_name} {person.last_name}' if person else 'Аккаунт без профиля'),role=user.role.value))
         return user
 
     async def create_invitation(self, actor_id: int, role: Role, *, private: bool,
@@ -118,6 +121,7 @@ class AccessService:
             await bind_beneficiary_identity(self.repo.session, employee.id, user.id)
         invitation.used_at = now
         invitation.used_by_id = user.id
+        self.repo.session.info.setdefault('audit_actors',{})[user.id]=dict(name='Аккаунт без профиля',role=user.role.value)
         audit(self.repo.session, user.id, 'invitation', invitation.id, 'redeemed')
         await self.repo.session.flush()
         return user
@@ -139,6 +143,8 @@ class AccessService:
         )
         if removing_admin and await self.repo.active_admin_count() <= 1:
             raise InvalidAction
+        from app.audit import snapshot
+        before=snapshot(target)
         target.access_epoch += 1
         if role is not None:
             target.role = role
@@ -147,7 +153,7 @@ class AccessService:
         if employee is not None:
             employee.version += 1
         audit(self.repo.session, actor.id, 'user', target.id, 'access_changed',
-              {'role': target.role.value, 'active': target.is_active})
+              {'role': target.role.value, 'active': target.is_active},before=before)
         await self.repo.session.flush()
         from app.repositories.notifications import NotificationRepository
         await NotificationRepository(self.repo.session).suppress_forbidden()

@@ -1,3 +1,4 @@
+from app.audit import snapshot
 from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -50,10 +51,11 @@ class ReminderService:
                 or await self.session.scalar(self.repo.eligible_ids(enabled=False).where(RecipientChat.id == recipient.id)) is None):
             raise InvalidAction
         if enabled is not None:
+            before=snapshot(recipient)
             days = recipient.days if days is None else days
             self.validate_preferences(enabled, days, extra)
             recipient.enabled, recipient.days, recipient.extra_workday = enabled, sorted(set(days), reverse=True), extra
-            audit(self.session, user.id, 'recipient', recipient.id, 'preferences_changed')
+            audit(self.session, user.id, 'recipient', recipient.id, 'preferences_changed',before=before)
             await self.session.flush()
             if enabled:
                 await self.repo.resume_future(recipient.id, await self.access_repo.now())
@@ -73,6 +75,7 @@ class ReminderService:
         if type(enabled) is not bool or target.started_at is None:
             raise InvalidAction
         recipient = await self.repo.recipient(target_id)
+        before=snapshot(recipient)
         if recipient is None:
             recipient = RecipientChat(chat_id=target_id, kind='private', user_id=target.id,
                                       approved_by_id=actor.id)
@@ -80,7 +83,7 @@ class ReminderService:
         recipient.authorized = recipient.enabled = enabled
         recipient.approved_by_id = actor.id
         await self.session.flush()
-        audit(self.session, actor.id, 'recipient', recipient.id, 'assigned', {'enabled': enabled})
+        audit(self.session, actor.id, 'recipient', recipient.id, 'assigned', {'enabled': enabled},before=before)
         await self.repo.suppress_forbidden()
         if enabled:
             await self.repo.resume_future(recipient.id, await self.access_repo.now())
@@ -90,6 +93,7 @@ class ReminderService:
         actor = await self.authorize(actor_id, private, admin=True, write=timezone is not None)
         settings = await self.repo.settings()
         if timezone is not None:
+            before=snapshot(settings)
             try:
                 ZoneInfo(timezone)
             except (ZoneInfoNotFoundError, ValueError, TypeError):
@@ -98,7 +102,7 @@ class ReminderService:
                     or type(minute) is not int or not 0 <= minute <= 59 or policy not in {'feb28', 'mar1'}):
                 raise InvalidAction
             settings.timezone, settings.send_hour, settings.send_minute, settings.leap_policy = timezone, hour, minute, policy
-            audit(self.session, actor.id, 'reminders', 1, 'configured', {'timezone': timezone, 'hour': hour, 'minute': minute, 'policy': policy})
+            audit(self.session, actor.id, 'reminders', 1, 'configured', {'timezone': timezone, 'hour': hour, 'minute': minute, 'policy': policy},before=before)
             await self.session.flush()
         return settings
 
@@ -111,6 +115,7 @@ class ReminderService:
         if type(day) is not date or (working is not None and type(working) is not bool):
             raise InvalidAction
         row = await self.session.get(NonworkingDay, day)
+        before=snapshot(row)
         if working is None:
             if row is not None:
                 await self.session.delete(row)
@@ -118,7 +123,7 @@ class ReminderService:
             self.session.add(NonworkingDay(day=day, is_working=working))
         else:
             row.is_working = working
-        audit(self.session, actor.id, 'calendar', day.isoformat(), 'changed', {'working': working})
+        audit(self.session, actor.id, 'calendar', day.isoformat(), 'changed', {'working': working},before=before,after=({'day':day.isoformat(),'is_working':working} if working is not None else {}))
         await self.session.flush()
 
     async def workdays(self, actor_id, year, *, private, page=0):
