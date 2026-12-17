@@ -411,3 +411,19 @@ Nginx web — единственный loopback HTTP listener Compose miniapp pr
 Уведомления остаются единственным scheduler бота; optional WebApp-кнопка передаёт
 только hash route сотрудника/календаря и сохраняет старые callbacks. Telegram launch
 параметры удаляются из hash после чтения официальным SDK, до создания router.
+
+## Admin v2 (Issue #11, в работе)
+Миграция 0010 только добавляет колонки/индексы/таблицу file_deliveries. AuditLog
+остаётся append-only; старые события не переписываются и не обогащаются текущими
+именами/ролями. app/audit.py задаёт whitelist снимков, source/correlation, общую
+транзакцию с доменным действием. API записывает ограниченные security denial
+samples отдельной транзакцией после rollback (result=denied). Секреты и файлы
+в детали аудита не копируются.
+
+ExcelService остаётся общим use case чата и API. app/services/imports.py собирает
+review через существующие EmployeeService validators/permissions, update только
+по ID+version, до confirm записывается лишь временный preview. FileDeliveryService
+планирует 5-минутный intent с привязкой к ApiSession и актуальным actor/role/start.
+FileDeliveryWorker вызывается существующим scheduler, повторяет проверки перед
+отправкой, не повторяет uncertain attempts. Внешний Telegram I/O идёт после commit;
+отзыв доступа после последней проверки не отменяет in-flight HTTP.

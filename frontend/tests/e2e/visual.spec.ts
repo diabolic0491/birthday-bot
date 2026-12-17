@@ -44,7 +44,7 @@ for (const theme of ["light", "dark"] as const) {
       ["calendar", "Календарь"],
       ["settings", "Настройки"],
       ["events/new", "Новое событие"],
-      ["excel", "Excel"],
+      ["excel", "Импорт и экспорт"],
       ["access", "Доступ"],
     ]) {
       await page.goto("/#/staff/" + route);

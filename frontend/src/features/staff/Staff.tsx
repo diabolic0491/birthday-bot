@@ -242,6 +242,7 @@ export function Employees() {
   return (
     <>
       <PageHeader title="Сотрудники" />
+      <Link className="text-link" to="/staff/excel">Импорт и экспорт</Link>
       <Field label="Поиск">
         <input
           className="search"
@@ -742,7 +743,7 @@ export function SettingsHome() {
               to="/staff/workdays"
             />
             <Row title="Доступ" to="/staff/access" icon={<Shield />} />
-            <Row title="Excel" icon={<Sheet />} to="/staff/excel" />
+            <Row title="Импорт и экспорт" icon={<Sheet />} to="/staff/excel" />
             <Row
               title="Журнал и аудит"
               icon={<ScrollText />}
@@ -750,7 +751,7 @@ export function SettingsHome() {
             />
           </>
         ) : (
-          <Row title="Импорт Excel" icon={<Sheet />} to="/staff/excel" />
+          <Row title="Импорт и экспорт" icon={<Sheet />} to="/staff/excel" />
         )}
         <Button variant="secondary" onClick={logout}>
           Выйти

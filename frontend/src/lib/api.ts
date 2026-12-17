@@ -106,7 +106,11 @@ export async function download(path: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "birthdai.xlsx";
+  const disposition=response.headers.get("Content-Disposition")||"";
+  const match=/filename="([a-zA-Z0-9._-]+)"/.exec(disposition);
+  a.download=match?.[1]||"birthdai.xlsx";
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
