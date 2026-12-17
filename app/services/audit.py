@@ -21,7 +21,7 @@ class AuditService:
         if value is None:return None
         local=value.astimezone(zone)
         return format_date(local.date())+f' {local:%H:%M:%S}'
-    async def _filters(self,query,model,*,q='',start=None,end=None,actor=None,action=None,entity=None,result=None,source=None,extra=()):
+    async def _filters(self,query,model,*,q='',start=None,end=None,actor=None,action=None,entity=None,result=None,source=None,entity_id=None,extra=()):
         if len(q)>100 or (start and end and start>end) or (actor is not None and not 0<actor<2**31):raise InvalidAction
         zone=await self._zone()
         column=model.created_at if model is AuditLog else model.due_at
@@ -30,6 +30,9 @@ class AuditService:
             if end.year==9999:raise InvalidAction
             query=query.where(column<datetime.combine(end+timedelta(days=1),time.min,zone).astimezone(timezone.utc))
         if model is AuditLog:
+            if entity_id is not None:
+                if not isinstance(entity_id,str) or not 1<=len(entity_id)<=80:raise InvalidAction
+                query=query.where(model.entity_id==entity_id)
             if actor:query=query.where(model.actor_id==actor)
             if action:query=query.where(model.action==action)
             if entity:query=query.where(model.entity==entity)

@@ -14,3 +14,4 @@ def main(root=Path('artifacts/miniapp')):
 if __name__=='__main__':
     main()
     if Path('artifacts/admin-v2').exists():main(Path('artifacts/admin-v2'))
+    if Path('artifacts/admin-p1').exists():main(Path('artifacts/admin-p1'))

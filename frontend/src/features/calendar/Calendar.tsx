@@ -1,3 +1,4 @@
+import { invalidateDomain } from "../../lib/invalidation";
 import { useRef, useState } from "react";
 import {
   Link,
@@ -201,7 +202,7 @@ export function EventCard() {
         key: key.current,
       }),
     onSuccess: async () => {
-      await cache.invalidateQueries();
+      await invalidateDomain(cache, "calendar");
       notify("Событие отменено");
       navigate("/staff/calendar");
     },
@@ -338,7 +339,7 @@ function EventFields({ initial, day }: { initial?: EventData; day: string }) {
     },
     onSuccess: async (e) => {
       setDirty(false);
-      await cache.invalidateQueries();
+      await invalidateDomain(cache, "calendar");
       notify("Событие сохранено");
       navigate(`/staff/events/${e.id}`, { replace: true });
     },

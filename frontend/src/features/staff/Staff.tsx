@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { invalidateDomain } from "../../lib/invalidation";
+import { lazy, useEffect, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -39,8 +40,9 @@ import {
   ThemeRow,
   useDirty,
 } from "../../components/ui";
-import { ProfileEditor } from "../profile/Profile";
-import { WishList } from "../wishes/Wishes";
+const ProfileEditor = lazy(() => import("../profile/Profile").then(m => ({ default: m.ProfileEditor })));
+const WishList = lazy(() => import("../wishes/Wishes").then(m => ({ default: m.WishList })));
+import { Dashboard } from "./Dashboard";
 type Birthday = components["schemas"]["BirthdayOutput"];
 type Account = components["schemas"]["UserOutput"];
 type PageData<T> = { items: T[]; page: number; has_more: boolean };
@@ -114,6 +116,7 @@ export function StaffHome() {
       <Link className="text-link" to="/staff/birthdays">
         Все дни рождения
       </Link>
+      <Dashboard />
     </>
   );
 }
@@ -220,22 +223,34 @@ export function Pager({
 }
 export function Employees() {
   const { me } = useApp();
-  const [params, setParams] = useSearchParams();
+  const cache = useQueryClient();
+  const [params, setParams] = useState(
+    () => new URLSearchParams(cache.getQueryData<string>(["view-state", "employees"])),
+  );
   const raw = params.get("q") || "";
-  const [q, setQ] = useState(raw);
-  const page = Number(params.get("page") || 0);
+  const [search, setSearch] = useState(raw);
+  const page = Math.max(0, Math.min(10000, Number(params.get("page")) || 0));
   const status = params.get("status") || "active";
+  const department = params.get("department") || "";
+  const sort = params.get("sort") || "name";
+  const duplicates = params.get("duplicates") === "true";
+  const serialized = params.toString();
+  useEffect(() => { cache.setQueryData(["view-state", "employees"], serialized); }, [cache, serialized]);
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (q !== raw) setParams({ q, status, page: "0" }, { replace: true });
+      setSearch(raw);
     }, 300);
     return () => clearTimeout(timer);
-  }, [q, raw, status, setParams]);
+  }, [raw]);
+  const change = (name: string, value: string) => setParams(previous => {
+    const p = new URLSearchParams(previous); p.set(name,value); p.set("page","0"); return p;
+  });
+  const departments = useQuery({queryKey: ["employee-departments"],queryFn: ({signal}) => api<string[]>("/staff/employee-departments",{signal})});
   const query = useQuery({
-    queryKey: ["employees", raw, status, page],
+    queryKey: ["employees", search, status, page, department, sort, duplicates],
     queryFn: ({ signal }) =>
-      api<PageData<Birthday>>(
-        `/staff/employees?q=${encodeURIComponent(raw)}&status=${status}&page=${page}`,
+      api<components["schemas"]["EmployeeList"]>(
+        `/staff/employees?${new URLSearchParams({q:search,status,page:String(page),sort,duplicates:String(duplicates),...(department?{department}:{})})}`,
         { signal },
       ),
   });
@@ -246,9 +261,9 @@ export function Employees() {
       <Field label="Поиск">
         <input
           className="search"
-          value={q}
+          value={raw}
           placeholder="Имя или фамилия"
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => change("q",e.target.value)}
           maxLength={100}
         />
       </Field>
@@ -256,20 +271,37 @@ export function Employees() {
         {[
           ["active", "Активные"],
           ["archived", "Архив"],
+          ["all", "Все"],
         ].map(([value, label]) => (
           <button
             key={value}
             aria-pressed={status === value}
-            onClick={() => setParams({ q: raw, status: value, page: "0" })}
+            onClick={() => change("status",value)}
           >
             {label}
           </button>
         ))}
       </div>
+      <div className="filter-grid">
+        <Field label="Отдел"><select value={department} onChange={e => change("department",e.target.value)}>
+          <option value="">Все отделы</option>
+          {department && !departments.data?.includes(department) && <option value={department}>{department}</option>}
+          {departments.data?.map(d => <option key={d} value={d}>{d}</option>)}
+        </select></Field>
+        <Field label="Сортировка"><select value={sort} onChange={e => change("sort",e.target.value)}>
+          <option value="name">Фамилия · А—Я</option><option value="name_desc">Фамилия · Я—А</option>
+          <option value="department">По отделу</option><option value="hired">Сначала недавно принятые</option>
+        </select></Field>
+      </div>
+      {departments.error && <ErrorState error={departments.error} retry={() => departments.refetch()} />}
+      <label><input type="checkbox" checked={duplicates} onChange={e => change("duplicates",String(e.target.checked))} />Возможные дубли</label>
+      {duplicates && <p>Совпадают имя, фамилия, день и месяц рождения, включая архив. Проверь карточки вручную.</p>}
+      {query.data && <p role="status">Найдено: {query.data.total}</p>}
+      {raw !== search && <small role="status">Поиск…</small>}
       {query.isPending ? (
         <Skeleton />
       ) : query.error ? (
-        <ErrorState error={query.error} />
+        <ErrorState error={query.error} retry={() => query.refetch()} />
       ) : query.data.items.length ? (
         <Card>
           {query.data.items.map((p) => (
@@ -285,7 +317,7 @@ export function Employees() {
       <Pager
         page={page}
         more={query.data?.has_more || false}
-        setPage={(n) => setParams({ q: raw, status, page: String(n) })}
+        setPage={(n) => setParams(previous => { const p = new URLSearchParams(previous); p.set("page",String(n)); return p; })}
       />
       <Link className="button primary" to="/staff/employees/new">
         <Plus size={20} />
@@ -362,7 +394,7 @@ export function EmployeeCard() {
       setDirty(false);
       setAction(null);
       setDeleteToken(undefined);
-      await cache.invalidateQueries();
+      await invalidateDomain(cache, "employees");
       notify("Сохранено");
       if (action === "delete") navigate("/staff/employees");
     } catch (err) {
@@ -397,6 +429,7 @@ export function EmployeeCard() {
       <Link className="button secondary" to={`/staff/employees/${id}/edit`}>
         Редактировать
       </Link>
+      {me.role === "admin" && <Link className="text-link" to={`/staff/employees/${id}/history`}>История изменений</Link>}
       <details>
         <summary>Дополнительно</summary>
         {p.comment && <p>{p.comment}</p>}
@@ -654,7 +687,7 @@ export function LinkEditor() {
         key: crypto.randomUUID(),
       }),
     onSuccess: async () => {
-      await cache.invalidateQueries();
+      await invalidateDomain(cache, "employees");
       notify("Связь изменена");
       navigate(`/staff/employees/${id}`);
     },

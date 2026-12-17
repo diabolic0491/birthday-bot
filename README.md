@@ -1,5 +1,7 @@
 # Birthday Bot
 
+P1 Mini App: [реализация и измерения](docs/MINI_APP_P1.md), [финальная приёмка](docs/FINAL_ACCEPTANCE.md).
+
 Внутренний корпоративный Telegram-бот, одна организация, русский интерфейс.
 Python 3.12, aiogram 3, PostgreSQL 16, SQLAlchemy async, Alembic, Docker Compose.
 Актуальные требования — [UX v2](docs/UX_V2_SPEC.md).

@@ -52,6 +52,10 @@ class MiniAppService:
 
     async def employee(self, identifier):
         person = await self.employees.get(self.actor.telegram_id, identifier, private=True)
+        return await self.employee_projection(person)
+
+    async def employee_projection(self, person):
+        """Project a row already authorized by the calling service; no per-row queries."""
         fields = ('id', 'version', 'first_name', 'last_name', 'birth_day', 'birth_month', 'birth_year',
                   'patronymic', 'department', 'position', 'hired_on', 'comment', 'is_active')
         data = {k: getattr(person, k) for k in fields}

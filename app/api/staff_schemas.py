@@ -23,6 +23,22 @@ class OverviewOutput(BaseModel):
     display_date: str
 
 
+class EmployeeList(Page[BirthdayOutput]):
+    total: int
+
+
+class DashboardOutput(BaseModel):
+    active: int
+    archived: int
+    empty_wishes: int
+    birthdays_7: int
+    birthdays_30: int
+    unconnected: int | None = None
+    notification_errors: int | None = None
+    local_date: str
+    display_date: str
+
+
 class UserOutput(BaseModel):
     id: str
     name: str

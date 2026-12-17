@@ -146,14 +146,23 @@ class EmployeeService:
         user = await self.access_repo.employee_user(employee_id)
         return user.telegram_id if user else None
 
-    async def search(self, actor_id, *, private, query='', status='active', page=0, exclude_id=None):
+    async def departments(self, actor_id, *, private):
+        await self._authorize(actor_id, private)
+        return await self.repo.departments()
+
+    async def search(self, actor_id, *, private, query='', status='active', page=0, exclude_id=None,
+                     department=None, sort='name', duplicates=False):
         await self._authorize(actor_id, private)
         if (not isinstance(query, str) or len(query) > 100 or status not in {'active', 'archived', 'all'}
                 or type(page) is not int or not 0 <= page <= 10000):
             raise InvalidAction
+        if (sort not in {'name', 'name_desc', 'department', 'hired'} or type(duplicates) is not bool
+                or (department is not None and (not isinstance(department, str) or not 1 <= len(department) <= 200))):
+            raise InvalidAction
         if exclude_id is not None and (type(exclude_id) is not int or not 0 < exclude_id < 2**31):
             raise InvalidAction
-        return await self.repo.search(query.strip(), status, page, PAGE_SIZE, exclude_id)
+        return await self.repo.search(query.strip(), status, page, PAGE_SIZE, exclude_id,
+                                      department=department, sort=sort, duplicates=duplicates)
 
     async def set_active(self, actor_id, employee_id, active, *, private):
         actor = await self._authorize(actor_id, private, write=True)
