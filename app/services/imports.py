@@ -18,6 +18,7 @@ async def prepare(service,actor,rows,mode):
         data=dict(original);errors=[];before=None;after=None;identifier=None
         try:
             if data.pop('_error',None):raise InvalidAction
+            if 'telegram_id' in data and actor.role!=Role.ADMIN:raise AccessDenied
             if mode=='update':
                 identifier=data.pop('id',None);version=data.pop('version',None)
                 person=await service.employees.get(actor.telegram_id,identifier,private=True)

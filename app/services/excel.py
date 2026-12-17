@@ -55,30 +55,9 @@ class ExcelService:
         return workbook_bytes(UPDATE_HEADERS if mode=='update' else HEADERS, [], title='Сотрудники')
 
     async def validate(self, actor, rows):
-        known = {(row.first_name.strip().casefold(), row.last_name.strip().casefold(),
-                  row.birth_day, row.birth_month) for row in await self.repo.identities()}
-        telegram_ids = set()
-        errors = []
-        for number, data in rows:
-            try:
-                self.employees._validate(employee_data(data))
-                key = identity(data)
-                if key in known:
-                    errors.append(f'Строка {number}: возможный дубль имени и дня рождения.')
-                known.add(key)
-                if 'telegram_id' in data:
-                    if actor.role != Role.ADMIN:
-                        raise AccessDenied
-                    value = data['telegram_id']
-                    if type(value) is not int or not 0 < value < 2**63 or value in telegram_ids:
-                        raise InvalidAction
-                    user = await self.employees.access_repo.user(value)
-                    if user is None or user.employee_id is not None:
-                        raise InvalidAction
-                    telegram_ids.add(value)
-            except (InvalidAction, AccessDenied, ValueError, TypeError):
-                errors.append(f'Строка {number}: неверные поля или недоступная привязка Telegram.')
-        return errors
+        from app.services.imports import prepare
+        review=await prepare(self,actor,rows,'create')
+        return [f"Строка {row['number']}: {error}" for row in review for error in row['errors']]
 
     def _summary(self, request, token):
         rows=request.review
@@ -184,10 +163,6 @@ class ExcelService:
                        'Дата приёма', 'День недели приёма', 'Комментарий', 'Telegram ID', 'Активен')
             rows = []
             for person, telegram_id in await self.repo.employees(status=status,department=department,start=start,end=end):
-                if status!='all' and person.is_active!=(status=='active'):continue
-                if department and person.department!=department:continue
-                if start and (person.hired_on is None or person.hired_on<start):continue
-                if end and (person.hired_on is None or person.hired_on>end):continue
                 born = (date(person.birth_year, person.birth_month, person.birth_day) if person.birth_year
                         else next_birthday(person.birth_day, person.birth_month, today, settings.leap_policy))
                 rows.append([person.id, person.first_name, person.last_name, person.patronymic,
@@ -199,13 +174,9 @@ class ExcelService:
                 headers=UPDATE_HEADERS
                 rows=[]
                 for person,telegram_id in await self.repo.employees(status=status,department=department,start=start,end=end):
-                    if status!='all' and person.is_active!=(status=='active'):continue
-                    if department and person.department!=department:continue
-                    if start and (person.hired_on is None or person.hired_on<start):continue
-                    if end and (person.hired_on is None or person.hired_on>end):continue
                     rows.append([person.id,person.version,person.first_name,person.last_name,person.patronymic,
                         person.birth_day,person.birth_month,person.birth_year,person.department,person.position,
-                        person.hired_on,person.comment,str(telegram_id) if telegram_id else None,None])
+                        date_cells(person.hired_on)[0] or None,person.comment,str(telegram_id) if telegram_id else None,None])
         elif kind == 'events':
             headers = ('ID', 'Название', 'Дата', 'День недели', 'Время', 'Место', 'Ежегодно', 'Отменено', 'Ответственный ID', 'Все личные', 'Получатели ID', 'Интервалы')
             query=select(CorporateEvent)

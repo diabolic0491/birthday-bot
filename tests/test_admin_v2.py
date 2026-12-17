@@ -50,8 +50,11 @@ async def test_explicit_clear_and_manager_binding_denied(db):
     assert review['token'] is None
 
 async def test_roundtrip_compatible_export_does_not_duplicate(db):
-    person=await create(db,department='Тест')
+    person=await create(db,department='Тест',hired_on=__import__('datetime').date(2026,1,1))
     content=await excel(db,'export',10001,'employees',compatible=True)
+    from openpyxl import load_workbook
+    from io import BytesIO
+    assert load_workbook(BytesIO(content)).active['K2'].value=='01.01.2026'
     review=await excel(db,'preview_review',10001,content,mode='update')
     assert review['valid']==1,review
     await excel(db,'confirm',10001,review['token'])
