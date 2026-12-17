@@ -30,7 +30,7 @@ class FileDeliveryService:
         kind=parameters.get('kind')
         if kind not in KINDS:raise InvalidAction
         actor=await AccessService(self.repo).require(telegram_id,private=True,roles={Role.ADMIN,Role.MANAGER} if kind=='template' else {Role.ADMIN})
-        if actor.started_at is None:raise InvalidAction
+        if actor.started_at is None or actor.telegram_id<=0:raise InvalidAction
         return actor
     async def queue(self,telegram_id,login,parameters):
         actor=await self.require(telegram_id,parameters)
@@ -46,6 +46,7 @@ class FileDeliveryService:
         return job.id
     async def get(self,telegram_id,identifier):
         actor=await AccessService(self.repo).require(telegram_id,private=True,roles={Role.ADMIN,Role.MANAGER})
+        if type(identifier) is not int or not 0<identifier<2**31:raise InvalidAction
         job=await self.session.get(FileDelivery,identifier,populate_existing=True)
         if job is None or job.actor_id!=actor.id:raise AccessDenied
         await self.require(telegram_id,job.parameters)
@@ -78,7 +79,7 @@ class FileDeliveryWorker:
             status,reason='uncertain','delivery_uncertain'
         async with self.sessions.begin() as s:
             job=await s.get(FileDelivery,identifier,with_for_update=True)
-            if job.status=='sending':
+            if job is not None and job.status=='sending':
                 job.status=status;job.reason=reason
                 if status=='sent':job.sent_at=await AccessRepository(s).now()
                 s.info['audit_source']='system'

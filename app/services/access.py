@@ -121,7 +121,7 @@ class AccessService:
             await bind_beneficiary_identity(self.repo.session, employee.id, user.id)
         invitation.used_at = now
         invitation.used_by_id = user.id
-        self.repo.session.info.setdefault('audit_actors',{})[user.id]=dict(name='Аккаунт без профиля',role=user.role.value)
+        self.repo.session.info.setdefault('audit_actors',{})[user.id]=dict(name=(f'{employee.first_name} {employee.last_name}' if invitation.employee_id is not None else 'Аккаунт без профиля'),role=user.role.value)
         audit(self.repo.session, user.id, 'invitation', invitation.id, 'redeemed')
         await self.repo.session.flush()
         return user
@@ -153,7 +153,7 @@ class AccessService:
         if employee is not None:
             employee.version += 1
         audit(self.repo.session, actor.id, 'user', target.id, 'access_changed',
-              {'role': target.role.value, 'active': target.is_active},before=before)
+              {'role': target.role.value, 'active': target.is_active},before=before,object_name=(f'{employee.first_name} {employee.last_name}' if employee else None))
         await self.repo.session.flush()
         from app.repositories.notifications import NotificationRepository
         await NotificationRepository(self.repo.session).suppress_forbidden()

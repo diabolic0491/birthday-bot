@@ -180,3 +180,17 @@ async def test_bot_and_miniapp_share_audit_contract(db):
         assert all(hasattr(r['created_at'],'astimezone') and 'details' not in r for r in rows)
         rows=await AuditService(s).action_rows(10001,private=True,source='bot')
         assert rows['items'] and rows['items'][0]['details']['after']['department']=='Бот'
+
+async def test_notification_details_use_safe_reason_and_actual_recipient(db):
+    from app.services.notifications import NotificationPlanner
+    from app.repositories.access import AccessRepository
+    from zoneinfo import ZoneInfo
+    async with db.sessions() as s:today=(await AccessRepository(s).now()).astimezone(ZoneInfo('Europe/Minsk')).date()
+    await create(db,first_name='Получатель',birth_day=today.day,birth_month=today.month,telegram_id=10001)
+    await db.reminders('started',10001,private=True)
+    async with db.sessions.begin() as s:await NotificationPlanner(s).plan()
+    async with db.sessions() as s:
+        data=await AuditService(s).deliveries(10001,private=True)
+        assert data['items']
+        assert data['items'][0]['recipient_name'].startswith('Получатель')
+        assert data['items'][0]['attempts']==0 and data['items'][0]['sent_at'] is None

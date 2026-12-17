@@ -119,13 +119,20 @@ class EmployeeService:
         actor = await self._authorize(actor_id, private, write=True)
         employee = await self._get(employee_id)
         before = snapshot(employee)
+        if 'telegram_id' in data:
+            linked=await self.access_repo.employee_user(employee.id)
+            before['linked_user_id']=linked.id if linked else None
         values = self._validate(data, employee)
         if 'telegram_id' in data:
             await self._link(actor, employee, data['telegram_id'])
         for key, value in values.items():
             setattr(employee, key, value)
         employee.version += 1
-        audit(self.session, actor.id, 'employee', employee.id, 'updated', {'fields': sorted(data)},before=before)
+        after=snapshot(employee)
+        if 'telegram_id' in data:
+            linked=await self.access_repo.employee_user(employee.id)
+            after['linked_user_id']=linked.id if linked else None
+        audit(self.session, actor.id, 'employee', employee.id, 'updated', {'fields': sorted(data)},before=before,after=after)
         await self.session.flush()
         return employee
 

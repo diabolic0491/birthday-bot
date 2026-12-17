@@ -22,7 +22,7 @@ class AuditService:
         local=value.astimezone(zone)
         return format_date(local.date())+f' {local:%H:%M:%S}'
     async def _filters(self,query,model,*,q='',start=None,end=None,actor=None,action=None,entity=None,result=None,source=None):
-        if len(q)>100 or (start and end and start>end):raise InvalidAction
+        if len(q)>100 or (start and end and start>end) or (actor is not None and not 0<actor<2**31):raise InvalidAction
         zone=await self._zone()
         column=model.created_at if model is AuditLog else model.due_at
         if start:query=query.where(column>=datetime.combine(start,time.min,zone).astimezone(timezone.utc))
@@ -58,13 +58,14 @@ class AuditService:
         details={k:value(v) for k,v in row.details.items() if k in META}
         for key in ('before','after'):
             if key in row.details:
-                details[key]={k:value(v) for k,v in row.details[key].items() if k in FIELDS} if isinstance(row.details[key],dict) else None
+                details[key]={k:(format_date(date.fromisoformat(v)) if k in {'hired_on','starts_on','day'} and isinstance(v,str) else value(v)) for k,v in row.details[key].items() if k in FIELDS} if isinstance(row.details[key],dict) else None
         return dict(id=row.id,actor_id=row.actor_id,actor_name=row.actor_name,actor_role=row.actor_role,
             entity=row.entity,entity_id=row.entity_id,object_name=row.object_name,action=row.action,result=row.result,
             source=row.source,correlation_id=row.correlation_id,created_at=row.created_at.isoformat(),
             display_date=self.stamp(row.created_at,zone),details=details)
     async def detail(self,actor_id,identifier,*,private):
         await self.authorize(actor_id,private)
+        if type(identifier) is not int or not 0<identifier<2**31:raise InvalidAction
         row=await self.session.scalar(select(AuditLog).where(self.visible(),AuditLog.id==identifier))
         if row is None:raise InvalidAction
         return self.project(row,await self._zone())

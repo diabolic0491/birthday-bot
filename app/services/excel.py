@@ -108,12 +108,22 @@ class ExcelService:
     async def review(self, actor_id, identifier, *, private, page=0):
         actor=await self.authorize(actor_id,private)
         if type(page) is not int or not 0<=page<=10000:raise InvalidAction
+        if type(identifier)is not int or not 0<identifier<2**31:raise InvalidAction
         request=await self.session.get(EmployeeImport,identifier,populate_existing=True)
         if request is None or request.actor_id!=actor.id or request.consumed_at or request.expires_at<=await self.employees.access_repo.now():raise InvalidAction
-        return self._summary(request,None)|dict(items=[{k:v for k,v in row.items() if k!='data'} for row in request.review[page*20:(page+1)*20]],page=page,has_more=len(request.review)>(page+1)*20)
+        items=[]
+        for row in request.review[page*20:(page+1)*20]:
+            item={k:v for k,v in row.items() if k!='data'}
+            for key in ('before','after'):
+                if isinstance(item.get(key),dict):
+                    item[key]=dict(item[key])
+                    if item[key].get('hired_on'):item[key]['hired_on']=format_date(date.fromisoformat(item[key]['hired_on']))
+            items.append(item)
+        return self._summary(request,None)|dict(items=items,page=page,has_more=len(request.review)>(page+1)*20)
 
     async def cancel_review(self,actor_id,identifier,*,private):
         actor=await self.authorize(actor_id,private,write=True)
+        if type(identifier)is not int or not 0<identifier<2**31:raise InvalidAction
         row=await self.session.get(EmployeeImport,identifier,populate_existing=True)
         if row is None or row.actor_id!=actor.id:raise InvalidAction
         await self.session.delete(row)
