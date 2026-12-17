@@ -21,7 +21,7 @@ class AuditService:
         if value is None:return None
         local=value.astimezone(zone)
         return format_date(local.date())+f' {local:%H:%M:%S}'
-    async def _filters(self,query,model,*,q='',start=None,end=None,actor=None,action=None,entity=None,result=None,source=None):
+    async def _filters(self,query,model,*,q='',start=None,end=None,actor=None,action=None,entity=None,result=None,source=None,extra=()):
         if len(q)>100 or (start and end and start>end) or (actor is not None and not 0<actor<2**31):raise InvalidAction
         zone=await self._zone()
         column=model.created_at if model is AuditLog else model.due_at
@@ -39,9 +39,12 @@ class AuditService:
         else:
             if actor:query=query.where(RecipientChat.user_id==actor)
             if action:query=query.where(model.kind==action)
-            if entity:query=query.where(model.event_key==entity)
+            if entity:
+                if entity.isascii() and entity.isdigit() and 0<int(entity)<2**31:query=query.where(or_(model.event_id==int(entity),model.employee_id==int(entity)))
+                else:query=query.where(model.event_key==entity)
             if result:query=query.where(model.status==result)
             columns=[Employee.first_name,Employee.last_name,CorporateEvent.title,model.kind,model.status,model.event_key,cast(model.recipient_id,String)]
+        columns.extend(extra)
         if q:query=query.where(or_(*(func.lower(c).contains(q.lower(),autoescape=True) for c in columns)))
         return query
     @staticmethod
@@ -80,7 +83,7 @@ class AuditService:
             .outerjoin(recipient_user,recipient_user.id==RecipientChat.user_id).outerjoin(recipient_person,recipient_person.id==recipient_user.employee_id)
             .outerjoin(Employee,Employee.id==NotificationLog.employee_id).outerjoin(CorporateEvent,CorporateEvent.id==NotificationLog.event_id)
             .where(NotificationLog.collection_id.is_(None),NotificationLog.kind.in_(['birthday','event','monthly_summary']),RecipientChat.kind=='private'))
-        query=await self._filters(query,NotificationLog,**filters)
+        query=await self._filters(query,NotificationLog,extra=[recipient_person.first_name,recipient_person.last_name],**filters)
         rows=(await self.session.execute(query.order_by(NotificationLog.id.desc()).offset(page*20).limit(21))).all()
         zone=await self._zone();items=[]
         for row,person,event,recipient,recipient_owner in rows[:20]:

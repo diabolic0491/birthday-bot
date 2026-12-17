@@ -35,7 +35,7 @@ async def prepare(service,actor,rows,mode):
                 # Manager permissions are never inferred from matching or expanded by import.
                 if 'telegram_id' in data and actor.role!=Role.ADMIN:raise AccessDenied
                 linked=await service.employees.access_repo.employee_user(identifier)
-                before['telegram_id']=str(linked.telegram_id) if linked else None
+                if actor.role==Role.ADMIN:before['telegram_id']=str(linked.telegram_id) if linked else None
                 values=service.employees._validate(employee_data(data),person)
                 after=before|{k:(v.isoformat() if k=='hired_on' and v else v) for k,v in values.items()}
                 if 'telegram_id' in data:after['telegram_id']=str(data['telegram_id']) if data['telegram_id'] else None
@@ -45,6 +45,8 @@ async def prepare(service,actor,rows,mode):
                 if key in known:errors.append('Возможный дубль имени и дня рождения.')
                 known.add(key)
                 after={k:(v.isoformat() if k=='hired_on' and v else v) for k,v in values.items()}
+            if actor.role==Role.ADMIN and 'telegram_id' in data and after is not None:
+                after['telegram_id']=str(data['telegram_id']) if data['telegram_id'] else None
             if 'telegram_id' in data and data['telegram_id'] is not None:
                 value=data['telegram_id']
                 if actor.role!=Role.ADMIN:raise AccessDenied

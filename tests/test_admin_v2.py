@@ -194,3 +194,12 @@ async def test_notification_details_use_safe_reason_and_actual_recipient(db):
         assert data['items']
         assert data['items'][0]['recipient_name'].startswith('Получатель')
         assert data['items'][0]['attempts']==0 and data['items'][0]['sent_at'] is None
+
+async def test_manager_update_preview_does_not_expose_telegram_binding(db):
+    await register(db,10002,Role.MANAGER)
+    person=await create(db,telegram_id=10001)
+    content=workbook_bytes(UPDATE_HEADERS,[[person.id,person.version,'Тест']])
+    result=await excel(db,'preview_review',10002,content,mode='update')
+    page=await excel(db,'review',10002,result['review_id'])
+    assert 'telegram_id' not in page['items'][0]['before']
+    assert 'telegram_id' not in page['items'][0]['after']
