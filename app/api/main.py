@@ -15,7 +15,7 @@ from app.api.errors import ApiError
 from app.services.versions import VersionConflict
 from app.config import Settings
 from app.db import SCHEMA_REVISION, create_database
-from app.excel import ExcelError
+from app.excel import ExcelError, ExcelExportLimit
 from app.services.access import AccessDenied, InvalidAction, InvalidInvitation
 
 
@@ -38,6 +38,9 @@ def create_app(settings=None, sessions=None):
     app = FastAPI(title='BirthdAI', version='1', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.settings, app.state.sessions = settings, sessions
 
+    from app.api.proxy import client_ip
+    proxy_secret = settings.birthdai_proxy_secret.get_secret_value()
+
     @app.middleware('http')
     async def boundary(request, call_next):
         try:
@@ -59,7 +62,7 @@ def create_app(settings=None, sessions=None):
                         raise ApiError(413, 'too_large', 'Файл или запрос слишком большой.')
                 request._body = bytes(body)
                 if request.url.path == '/api/v1/auth/telegram':
-                    ip = request.client.host if request.client else 'unknown'
+                    ip = client_ip(request, proxy_secret)
                     key = hashlib.sha256((settings.bot_token.get_secret_value() + ip).encode()).hexdigest()
                     await rate_limit(sessions, 'ip:' + key, 120)
             response = await call_next(request)
@@ -74,7 +77,7 @@ def create_app(settings=None, sessions=None):
             try:
                 from app.audit import record
                 from app.api.auth import digest
-                await rate_limit(sessions,'security:'+digest(request.client.host if request.client else 'unknown'),8)
+                await rate_limit(sessions,'security:'+digest(client_ip(request, proxy_secret)),8)
                 async with sessions.begin() as audit_session:
                     audit_session.info['audit_source']='miniapp'
                     audit_session.info['audit_actors']=getattr(request.state,'audit_snapshot',{})
@@ -101,6 +104,10 @@ def create_app(settings=None, sessions=None):
     @app.exception_handler(AccessDenied)
     async def denied(request, exc):
         return error(403, 'unavailable_resource', 'Действие или запись недоступны.')
+
+    @app.exception_handler(ExcelExportLimit)
+    async def export_limit(request, exc):
+        return error(400, 'compatible_export_limit', 'Сузь фильтры: файл для импорта должен содержать не более 1000 строк, 2 МБ и 10 МБ после распаковки.')
 
     @app.exception_handler(InvalidAction)
     @app.exception_handler(InvalidInvitation)

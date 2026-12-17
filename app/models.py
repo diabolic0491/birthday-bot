@@ -354,7 +354,7 @@ class FileDelivery(Base):
     __tablename__ = 'file_deliveries'
     id: Mapped[int] = mapped_column(primary_key=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
-    session_digest: Mapped[str] = mapped_column(ForeignKey('api_sessions.digest', ondelete='CASCADE'))
+    session_digest: Mapped[str] = mapped_column(String(64))
     parameters: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(20), server_default='pending')
     reason: Mapped[str | None] = mapped_column(String(40))

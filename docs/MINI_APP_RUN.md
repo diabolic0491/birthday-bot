@@ -31,8 +31,7 @@ docker compose --env-file .env.miniapp-test -p birthdai-miniapp-test --profile m
 
 В `.env.miniapp-test` установить:
 
-- `APP_ENV_FILE=.env.miniapp-test` — важно: `--env-file` задаёт interpolation,
-  а APP_ENV_FILE выбирает файл окружения контейнеров.
+- Задай три разные длинные строки `BIRTHDAI_MIGRATE_PASSWORD`, `BIRTHDAI_RUNTIME_PASSWORD`, `BIRTHDAI_BACKUP_PASSWORD`. Передавай файл через `--env-file`.
 - `BOT_TOKEN` **отдельного тестового бота**, `ADMIN_TELEGRAM_IDS` владельца теста.
 - Новый пароль и имя тестовой БД, например `POSTGRES_DB=miniapp_test`;
   `POSTGRES_HOST=db`, `POSTGRES_PORT=5432`.
@@ -53,7 +52,7 @@ polling**, bootstrap и рассылки. API не создаёт admin при �
 ```bash
 curl --fail http://127.0.0.1:8080/health
 curl --fail http://127.0.0.1:8080/api/v1/config
-docker compose --env-file .env.miniapp-test -p birthdai-miniapp-test --profile miniapp exec -T api alembic check
+docker compose --env-file .env.miniapp-test -p birthdai-miniapp-test --profile miniapp run --rm --no-deps migrate alembic check
 ```
 
 В PowerShell использовать `Invoke-WebRequest http://127.0.0.1:8080/health` и

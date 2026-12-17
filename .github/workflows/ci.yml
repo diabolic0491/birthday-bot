@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.16-bookworm@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a
         env:
           POSTGRES_USER: birthday_test
           POSTGRES_PASSWORD: synthetic_test_only
@@ -26,14 +26,14 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app scripts
-      - run: python -m pytest -q
+      - run: python -m pytest -q tests audit_checks
         env:
           BACKUP_TEST_CONTAINER: ${{ job.services.postgres.id }}
   miniapp:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.16-bookworm@sha256:8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a
         env:
           POSTGRES_USER: birthday_test
           POSTGRES_PASSWORD: synthetic_test_only
@@ -94,15 +94,50 @@ jobs:
           MINIAPP_URL=https://example.invalid
           MINIAPP_BOT_USERNAME=synthetic_test_bot
           MINIAPP_PORT=18794
-          APP_ENV_FILE=/tmp/miniapp-ci.env
+          BIRTHDAI_MIGRATE_PASSWORD=synthetic_ci_migrate_password_0001
+          BIRTHDAI_RUNTIME_PASSWORD=synthetic_ci_runtime_password_0001
+          BIRTHDAI_BACKUP_PASSWORD=synthetic_ci_backup_password_0001
+          BIRTHDAI_PROXY_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           ENV
           docker compose --env-file /tmp/miniapp-ci.env --profile miniapp config --quiet
           docker compose --env-file /tmp/miniapp-ci.env --profile miniapp up --build --wait --wait-timeout 90 web
-          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic upgrade head
-          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic check
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp run --rm --no-deps migrate alembic upgrade head
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp run --rm --no-deps migrate alembic check
           curl --fail http://127.0.0.1:18794/health
           curl --fail http://127.0.0.1:18794/api/v1/config
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/me)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/collections)" = 404
+          python3 scripts/proxy_acceptance.py
+          docker run --rm --entrypoint sh birthdai-postgres:16-local -ec '
+            test ! -e /usr/local/bin/gosu
+            test "$(command -v gosu)" = /usr/local/sbin/gosu
+          '
+          pg_container="$(docker compose --env-file /tmp/miniapp-ci.env ps -q db)"
+          python3 scripts/backup.py --container "$pg_container" backup /tmp/hardening-compose-backup
+          python3 scripts/backup.py --container "$pg_container" restore /tmp/hardening-compose-backup --target-db birthday_restore_compose
+          docker compose --env-file /tmp/miniapp-ci.env exec -T db sh -ec '
+            export PGPASSWORD="$BIRTHDAI_BACKUP_PASSWORD"
+            psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U birthdai_backup -d "$POSTGRES_DB" -c "SELECT count(*) FROM audit_logs"
+          '
+      - name: Record platform image identities and scan the exact images
+        run: |
+          mkdir -p artifacts/images
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          for pair in 'backend birthdai-backend:local' 'web birthdai-web:local' 'postgres birthdai-postgres:16-local'; do
+            read -r name image <<< "$pair"
+            docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' "$image" > "artifacts/images/$name.digest"
+            docker save "$image" -o "/tmp/birthdai-$name.tar"
+            for format in json cyclonedx; do
+              docker run --rm -v "/tmp/birthdai-$name.tar:/image.tar:ro" -v "$PWD/artifacts/images:/out" -v trivy-cache:/root/.cache/ \
+                "$scanner" image --input /image.tar --scanners vuln --format "$format" --output "/out/$name.$format"
+            done
+            rm "/tmp/birthdai-$name.tar"
+          done
+          python3 scripts/image_scan_gate.py artifacts/images
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-image-audit
+          path: artifacts/images/
       - if: always()
         run: docker compose --env-file /tmp/miniapp-ci.env --profile miniapp down

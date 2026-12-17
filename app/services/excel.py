@@ -8,13 +8,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select
 
 from app.dates import format_date, next_birthday
-from app.excel import HEADERS, workbook_bytes, read_employees, ExcelError
-from app.models import Collection, CorporateEvent, EmployeeImport, Role
-from app.repositories.collections import audit, visible_collection
+from app.excel import HEADERS, MAX_ROWS, workbook_bytes, read_employees, ExcelError, ExcelExportLimit
+from app.models import CorporateEvent, EmployeeImport, Role
+from app.repositories.collections import audit
 from app.repositories.excel import ExcelRepository
 from app.services.access import AccessDenied, InvalidAction
 from app.services.calendar import CalendarService
-from app.services.collections import CollectionService
 from app.services.employees import EmployeeService
 from app.services.reminders import ReminderService
 
@@ -34,7 +33,7 @@ def identity(data):
 
 def employee_data(data):
     result = dict(data)
-    if 'hired_on' in result:
+    if result.get('hired_on') is not None:
         result['hired_on'] = date.fromisoformat(result['hired_on'])
     return result
 
@@ -67,9 +66,13 @@ class ExcelService:
                     valid=sum(not r['errors'] for r in rows),invalid=sum(bool(r['errors']) for r in rows),mode=request.mode)
 
     async def preview_review(self, actor_id, content, *, private, mode='create'):
+        await self.authorize(actor_id, private)
+        rows = await asyncio.to_thread(read_employees, content, mode=mode, review=True)
+        return await self.preview_rows(actor_id, rows, private=private, mode=mode)
+
+    async def preview_rows(self, actor_id, rows, *, private, mode):
         from app.services.imports import prepare
         actor=await self.authorize(actor_id,private,write=True)
-        rows=await asyncio.to_thread(read_employees,content,mode=mode,review=True)
         review=await prepare(self,actor,rows,mode)
         now=await self.employees.access_repo.now()
         await self.repo.cleanup(now)
@@ -148,7 +151,7 @@ class ExcelService:
         return count
 
     async def export(self, actor_id, kind, *, private, month=None, collection_id=None, status="all", department="", start=None, end=None, compatible=False):
-        actor = await self.authorize(actor_id, private, export=True, write=True)
+        actor = await self.authorize(actor_id, private, export=True)
         if status not in {'active','archived','all'} or len(department)>200 or (start and end and start>end) or (end and end.year==9999):raise InvalidAction
         if kind in {'collections', 'report'}:
             from app.services.access import SectionUnavailable
@@ -161,22 +164,27 @@ class ExcelService:
             headers = ('ID', 'Имя', 'Фамилия', 'Отчество', 'День', 'Месяц', 'Год',
                        'Дата рождения/ближайшая', 'День недели', 'Отдел', 'Должность',
                        'Дата приёма', 'День недели приёма', 'Комментарий', 'Telegram ID', 'Активен')
+            people = await self.repo.employees(status=status, department=department, start=start,
+                                                end=end, limit=MAX_ROWS + 1 if compatible else 10001)
             rows = []
-            for person, telegram_id in await self.repo.employees(status=status,department=department,start=start,end=end):
-                born = (date(person.birth_year, person.birth_month, person.birth_day) if person.birth_year
-                        else next_birthday(person.birth_day, person.birth_month, today, settings.leap_policy))
-                rows.append([person.id, person.first_name, person.last_name, person.patronymic,
-                             person.birth_day, person.birth_month, person.birth_year, *date_cells(born),
-                             person.department, person.position, *date_cells(person.hired_on), person.comment,
-                             str(telegram_id) if telegram_id else '', person.is_active])
             if compatible:
                 from app.excel import UPDATE_HEADERS
-                headers=UPDATE_HEADERS
-                rows=[]
-                for person,telegram_id in await self.repo.employees(status=status,department=department,start=start,end=end):
-                    rows.append([person.id,person.version,person.first_name,person.last_name,person.patronymic,
-                        person.birth_day,person.birth_month,person.birth_year,person.department,person.position,
-                        date_cells(person.hired_on)[0] or None,person.comment,str(telegram_id) if telegram_id else None,None])
+                if len(people) > MAX_ROWS:
+                    raise ExcelExportLimit
+                headers = UPDATE_HEADERS
+                for person, telegram_id in people:
+                    rows.append([person.id, person.version, person.first_name, person.last_name, person.patronymic,
+                        person.birth_day, person.birth_month, person.birth_year, person.department, person.position,
+                        date_cells(person.hired_on)[0] or None, person.comment,
+                        str(telegram_id) if telegram_id else None, None])
+            else:
+                for person, telegram_id in people:
+                    born = (date(person.birth_year, person.birth_month, person.birth_day) if person.birth_year
+                            else next_birthday(person.birth_day, person.birth_month, today, settings.leap_policy))
+                    rows.append([person.id, person.first_name, person.last_name, person.patronymic,
+                                 person.birth_day, person.birth_month, person.birth_year, *date_cells(born),
+                                 person.department, person.position, *date_cells(person.hired_on), person.comment,
+                                 str(telegram_id) if telegram_id else '', person.is_active])
         elif kind == 'events':
             headers = ('ID', 'Название', 'Дата', 'День недели', 'Время', 'Место', 'Ежегодно', 'Отменено', 'Ответственный ID', 'Все личные', 'Получатели ID', 'Интервалы')
             query=select(CorporateEvent)
@@ -205,51 +213,31 @@ class ExcelService:
             if type(month) is not date:
                 raise InvalidAction
             headers = ('Дата', 'День недели', 'Название', 'Время', 'Место')
-            service = CalendarService(self.session)
-            range_start, range_end = start,end
-            start, end, total, _ = await service.view(actor_id, private=private, day=month)
-            if total > 10000:
-                raise ExcelError
-            rows = []
-            for page in range(1, (total + 4) // 5 + 1):
-                _, _, _, entries = await service.view(actor_id, private=private, day=start, page=page)
-                rows.extend([[*date_cells(e.day), e.title, e.starts_at.strftime('%H:%M') if e.starts_at else '',
-                              e.location] for e in entries if (not range_start or e.day>=range_start) and (not range_end or e.day<=range_end)])
-        elif kind in ('collections', 'report'):
-            headers = ('ID', 'Название', 'Срок', 'День недели', 'Валюта', 'Учтено', 'Расходы', 'Остаток', 'Статус')
-            service = CollectionService(self.session)
-            if kind == 'report':
-                identifiers = [collection_id]
-            else:
-                identifiers = list(await self.session.scalars(select(Collection.id).where(
-                    visible_collection(actor)).order_by(Collection.id).limit(10001)))
-            rows = []
-            for identifier in identifiers:
-                report = await service.report(actor_id, identifier, private=private)
-                rows.append([report['id'], report['title'], *date_cells(report['deadline']),
-                             report['currency'], report['total'], report['gift_cost'], report['balance'], report['status']])
-            if kind == 'report':
-                headers += ('Сотрудник', 'Индивидуальный взнос', 'Включён', 'Добровольный отказ')
-                if report['is_responsible']:
-                    page = 0
-                    while True:
-                        people = await service.participants(actor_id, collection_id, private=private, page=page)
-                        rows.extend([[collection_id, '', '', '', report['currency'], '', '', '', '',
-                                      p['name'], p['paid'], p['included'], p['opted_out']] for p in people])
-                        if len(people) < 10:
-                            break
-                        page += 1
-                        if len(rows) > 10000:
-                            raise ExcelError
-                elif report['own']:
-                    own = report['own']
-                    rows.append([collection_id, '', '', '', report['currency'], '', '', '', '',
-                                 'Собственный взнос', own['paid'], own['included'], own['opted_out']])
+            if not 1 <= month.year <= 9998:
+                raise InvalidAction
+            from app.services.calendar import month_bounds
+            first, last = month_bounds(month)
+            first, last = max(first, start or first), min(last, end or last)
+            entries = await CalendarService(self.session).entries(
+                first, last, settings.leap_policy, recipient_id=None, staff=True) if first <= last else []
+            rows = [[*date_cells(e.day), e.title, e.starts_at.strftime('%H:%M') if e.starts_at else '',
+                     e.location] for e in entries]
         else:
             raise InvalidAction
         if len(rows) > 10000:
             raise ExcelError
-        data = await asyncio.to_thread(workbook_bytes, headers, rows)
+        def serialize():
+            try:
+                content = workbook_bytes(headers, rows)
+                if compatible and kind == 'employees' and rows:
+                    read_employees(content, mode='update')
+                return content
+            except ExcelError:
+                if compatible and kind == 'employees':
+                    raise ExcelExportLimit from None
+                raise
+        data = await asyncio.to_thread(serialize)
+        actor = await self.authorize(actor_id, private, export=True, write=True)
         # No PII or financial values are copied into export audit metadata.
         audit(self.session, actor.id, 'export', kind, 'created', {'count': len(rows)},
               collection_id if kind == 'report' else None)

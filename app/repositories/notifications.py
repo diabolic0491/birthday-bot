@@ -64,8 +64,13 @@ class NotificationRepository:
         return dict((await self.session.execute(select(NonworkingDay.day, NonworkingDay.is_working))).all())
 
     async def save_intent(self, values):
+        await self.save_intents([values])
+
+    async def save_intents(self, values):
+        if not values:
+            return
         # A terminal result is never reset by repeated planning or a restart.
-        statement = insert(NotificationLog).values(**values)
+        statement = insert(NotificationLog).values(values)
         await self.session.execute(statement.on_conflict_do_update(
             constraint='notification_event_key',
             set_={**{key: getattr(statement.excluded, key) for key in ('reasons', 'due_at', 'expires_at')},

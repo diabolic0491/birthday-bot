@@ -38,6 +38,7 @@ class NotificationPlanner:
         recipients = [recipient for recipient in recipients if await service.eligible(recipient)]
         employees = list(await self.session.scalars(select(Employee).where(Employee.is_active.is_(True))))
         count = 0
+        batch = []
         for employee in employees:
             for year in (today.year, today.year + 1):
                 occurrence = birthday_occurrence(employee, year, settings.leap_policy)
@@ -49,12 +50,16 @@ class NotificationPlanner:
                         if not today <= day <= today + timedelta(days=7):
                             continue
                         due, expiry = delivery_window(day, settings)
-                        await service.repo.save_intent(dict(
+                        batch.append(dict(
                             event_key=f'birthday:{employee.id}', employee_id=employee.id,
                             occurrence=occurrence, recipient_id=recipient.id, scheduled_day=day,
                             kind='birthday', reasons=reasons, due_at=due, expires_at=expiry, next_attempt_at=due,
                         ))
                         count += 1
+                        if len(batch) == 250:
+                            await service.repo.save_intents(batch)
+                            batch.clear()
+        await service.repo.save_intents(batch)
         from app.services.collection_notifications import CollectionNotifications
         count += await EventNotifications(self.session).plan(today, settings, recipients)
         return count + await CollectionNotifications(self.session).plan(now)
@@ -77,9 +82,6 @@ class NotificationWorker:
             return None, 'recipient_ineligible'
         if row.kind in ('event', 'monthly_summary'):
             return await EventNotifications(session).prepare(row, now)
-        if row.collection_id is not None:
-            from app.services.collection_notifications import CollectionNotifications
-            return await CollectionNotifications(session).prepare(row, now)
         service = ReminderService(session)
         settings = await service.repo.settings()
         employee = await session.get(Employee, row.employee_id) if row.employee_id is not None else None

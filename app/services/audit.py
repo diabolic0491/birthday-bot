@@ -62,6 +62,10 @@ class AuditService:
         return dict(items=[self.project(row,zone) for row in rows[:limit]],page=page,has_more=len(rows)>limit)
     def project(self,row,zone):
         details={k:value(v) for k,v in row.details.items() if k in META}
+        if row.entity == 'file_delivery':
+            from app.audit import DELIVERY_REASONS
+            if row.details.get('reason') in DELIVERY_REASONS:
+                details['reason'] = row.details['reason']
         for key in ('before','after'):
             if key in row.details:
                 details[key]={k:(format_date(date.fromisoformat(v)) if k in {'hired_on','starts_on','day'} and isinstance(v,str) else value(v)) for k,v in row.details[key].items() if k in FIELDS} if isinstance(row.details[key],dict) else None

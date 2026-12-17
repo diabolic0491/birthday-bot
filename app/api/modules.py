@@ -3,7 +3,6 @@ from calendar import monthrange
 from datetime import date, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
-import hashlib
 
 from fastapi import APIRouter, File, Query, UploadFile, Form
 from fastapi.responses import Response
@@ -282,7 +281,11 @@ async def export(kind: str,ctx: Admin,month: date | None=None,status: str=Query(
                  department: str=Query(default='',max_length=200),start: date | None=None,end: date | None=None,compatible: bool=False):
     if kind not in {'employees','events','calendar','wishes','audit'}:
         raise InvalidAction
-    return file_response(await ExcelService(ctx.session).export(ctx.actor.telegram_id,kind,private=True,month=month,status=status,department=department,start=start,end=end,compatible=compatible),f'birthdai-{kind}-{(await ctx.service.today())[0].isoformat()}')
+    from app.api.auth import authenticate
+    content = await ExcelService(ctx.session).export(ctx.actor.telegram_id, kind, private=True, month=month,
+        status=status, department=department, start=start, end=end, compatible=compatible)
+    await authenticate(ctx.session, ctx.request.headers.get('Authorization'))
+    return file_response(content, f'birthdai-{kind}-{(await ctx.service.today())[0].isoformat()}')
 
 def import_summary(result):
     if isinstance(result,dict):return result
@@ -291,15 +294,12 @@ def import_summary(result):
 
 @router.post('/staff/excel/import/preview',response_model=ImportOutput)
 async def import_preview(ctx: Staff,file: Annotated[UploadFile,File()],mode: Annotated[str,Form(pattern='^(create|update)$')]='create'):
-    if not file.filename or not file.filename.lower().endswith('.xlsx'):
-        raise ApiError(400,'file_type','Выбери файл .xlsx.')
-    content=await file.read(2*1024*1024+1)
     await file.close()
-    if len(content)>2*1024*1024:
-        raise ApiError(413,'too_large','Файл больше 2 МБ.')
     async def action():
-        return import_summary(await ExcelService(ctx.session).preview_review(ctx.actor.telegram_id,content,private=True,mode=mode))
-    return await ctx.once({'sha256':hashlib.sha256(content).hexdigest(),'mode':mode},action,secret=True)
+        return import_summary(await ExcelService(ctx.session).preview_rows(
+            ctx.actor.telegram_id, ctx.request.state.workbook_rows, private=True, mode=mode))
+    return await ctx.once({'sha256': ctx.request.state.workbook_digest, 'mode': mode}, action, secret=True)
+
 
 @router.post('/staff/excel/import/resume',response_model=ImportOutput)
 async def import_resume(ctx: Staff):
