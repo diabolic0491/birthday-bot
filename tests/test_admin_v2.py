@@ -101,6 +101,8 @@ async def test_file_delivery_single_sender_and_current_session(db):
     async with db.sessions() as s:
         row=await FileDeliveryService(s).get(10001,identifier)
         assert row.status=='sent' and row.sent_at
+        event=await s.scalar(select(AuditLog).where(AuditLog.entity=='file_delivery',AuditLog.action=='sent'))
+        assert event.actor_role=='admin' and event.actor_name and event.source=='system'
 
 async def test_file_delivery_rechecks_revoked_session_without_send(db):
     from app.services.file_delivery import FileDeliveryService,FileDeliveryWorker

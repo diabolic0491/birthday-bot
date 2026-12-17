@@ -57,6 +57,8 @@ class FileDeliveryWorker:
     async def run_one(self):
         async with self.sessions.begin() as s:
             s.info["audit_source"]="system"
+            # Keep the existing global-access -> intent-row lock order (also used by session GC).
+            await AccessRepository(s).lock_changes()
             now=await AccessRepository(s).now()
             # Uncertain attempts are terminal: never automatically send the document twice.
             await s.execute(update(FileDelivery).where(FileDelivery.status=='sending',FileDelivery.expires_at<=now).values(status='uncertain',reason='delivery_uncertain'))
@@ -69,6 +71,7 @@ class FileDeliveryWorker:
                 if job.expires_at<=now or login is None or login.user_id!=job.actor_id or login.revoked_at or login.expires_at<=now or actor is None or login.access_epoch!=actor.access_epoch:raise AccessDenied
                 await service.require(actor.telegram_id,job.parameters)
                 data,name=await artifact(s,actor.telegram_id,job.parameters)
+                actor_snapshot=dict(s.info.get('audit_actors',{}))
                 chat=actor.telegram_id;job.status='sending'
             except (AccessDenied,InvalidAction):
                 job.status='expired';job.reason='access_or_expiry';return True
@@ -83,5 +86,6 @@ class FileDeliveryWorker:
                 job.status=status;job.reason=reason
                 if status=='sent':job.sent_at=await AccessRepository(s).now()
                 s.info['audit_source']='system'
+                s.info['audit_actors']=actor_snapshot
                 audit(s,job.actor_id,'file_delivery',job.id,status,result=('success' if status=='sent' else 'unknown'))
         return True
