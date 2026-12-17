@@ -27,6 +27,10 @@ class ExcelError(InvalidAction):
     pass
 
 
+class ExcelExportLimit(ExcelError):
+    """Compatible export exceeds the import contract."""
+
+
 class LimitedBuffer(BytesIO):
     def write(self, data):
         if self.tell() + len(data) > MAX_BYTES:

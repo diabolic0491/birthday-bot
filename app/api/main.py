@@ -15,7 +15,7 @@ from app.api.errors import ApiError
 from app.services.versions import VersionConflict
 from app.config import Settings
 from app.db import SCHEMA_REVISION, create_database
-from app.excel import ExcelError
+from app.excel import ExcelError, ExcelExportLimit
 from app.services.access import AccessDenied, InvalidAction, InvalidInvitation
 
 
@@ -101,6 +101,10 @@ def create_app(settings=None, sessions=None):
     @app.exception_handler(AccessDenied)
     async def denied(request, exc):
         return error(403, 'unavailable_resource', 'Действие или запись недоступны.')
+
+    @app.exception_handler(ExcelExportLimit)
+    async def export_limit(request, exc):
+        return error(400, 'compatible_export_limit', 'Сузь фильтры: файл для импорта должен содержать не более 1000 строк, 2 МБ и 10 МБ после распаковки.')
 
     @app.exception_handler(InvalidAction)
     @app.exception_handler(InvalidInvitation)
