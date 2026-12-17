@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import type { components } from "../../lib/schema";
@@ -187,7 +188,10 @@ export function Changes({ row }: { row: S["AuditEntry"] }) {
   );
 }
 export function Journal() {
-  const [tab, setTab] = useState("actions");
+  const [paramsAtLaunch] = useSearchParams();
+  const [tab, setTab] = useState(
+    paramsAtLaunch.get("tab") === "notifications" ? "notifications" : "actions",
+  );
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState({
     q: "",

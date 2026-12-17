@@ -33,7 +33,7 @@ export function Dashboard() {
       <Link className="button secondary" to="/staff/events/new">Добавить событие</Link>
       {me.role === "admin" && <>
         <Link className="text-link" to="/staff/invitations/new">Пригласить</Link>
-        <Link className="text-link" to="/staff/journal">Проверить уведомления</Link>
+        <Link className="text-link" to="/staff/journal?tab=notifications">Проверить уведомления</Link>
       </>}
     </div>
   </>;

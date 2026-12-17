@@ -32,7 +32,9 @@ for (const theme of ["light", "dark"] as const) {
       await capture("history");
       await page.goBack(); await page.goBack();
       await expect(page.getByLabel("Сортировка")).toHaveValue("name_desc");
-      await page.getByLabel("Возможные дубли").check();
+      const duplicates = page.getByRole("checkbox", { name: "Возможные дубли" });
+      await duplicates.click();
+      await expect(duplicates).toBeChecked();
       await expect(page.getByRole("heading",{name:"Никого не найдено"})).toBeVisible();
       await capture("duplicates-empty");
     });
