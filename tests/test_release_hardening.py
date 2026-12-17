@@ -144,3 +144,44 @@ def test_proxy_only_accepts_authenticated_single_normalized_address(headers, exp
     from app.api.proxy import client_ip
     request = Request({'type':'http', 'client':('172.20.0.3', 80), 'headers':headers})
     assert client_ip(request, 'a'*64) == expected
+
+
+async def test_staff_requests_continue_during_real_api_preview(db, monkeypatch):
+    from time import perf_counter
+    from statistics import quantiles
+    import threading
+    from app.api import dependencies
+    from app.api.main import create_app
+    from app.config import Settings
+    from app.excel import HEADERS, workbook_bytes
+    from tests.test_api import TOKEN, client, key
+
+    settings = Settings(_env_file=None, bot_token=TOKEN, postgres_password='synthetic',
+                        miniapp_enabled=True, miniapp_url='https://example.invalid')
+    api = create_app(settings, db.sessions)
+    start, resume = threading.Event(), threading.Event()
+    real = dependencies.read_employees
+    def pause(*args, **kwargs):
+        start.set()
+        if not resume.wait(12):
+            raise TimeoutError
+        return real(*args, **kwargs)
+    monkeypatch.setattr(dependencies, 'read_employees', pause)
+    content = workbook_bytes(HEADERS, [['Тест', 'Нагрузка', None, 1, 1]])
+    async with client(api) as cli:
+        upload = asyncio.create_task(cli.post('/api/v1/staff/excel/import/preview',
+            files={'file': ('synthetic.xlsx', content)}, headers=key()))
+        async def profile_read():
+            started = perf_counter()
+            result = await cli.get('/api/v1/staff/overview')
+            assert result.status_code == 200
+            return (perf_counter() - started) * 1000
+        try:
+            assert await asyncio.to_thread(start.wait, 6)
+            measurements = await asyncio.wait_for(asyncio.gather(*(profile_read() for _ in range(20))), 5)
+            assert not upload.done()
+            print(f'Concurrent staff reads under suspended XLSX parser: 20/20, p95 {quantiles(measurements, n=20, method="inclusive")[-1]:.1f} ms')
+        finally:
+            resume.set()
+            result = await upload
+        assert result.status_code == 200 and result.json()['valid'] == 1

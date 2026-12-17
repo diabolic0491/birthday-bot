@@ -1,5 +1,9 @@
 # Birthday Bot
 
+Подготовка v1.0.0: [выпуск](docs/RELEASE.md), [переход существующей базы и откат](docs/RELEASE_UPGRADE.md).
+Compose требует три отдельные строки паролей PostgreSQL из `.env.example`.
+
+
 P1 Mini App: [реализация и измерения](docs/MINI_APP_P1.md), [финальная приёмка](docs/FINAL_ACCEPTANCE.md).
 
 Внутренний корпоративный Telegram-бот, одна организация, русский интерфейс.

@@ -128,3 +128,45 @@ async def test_real_backup_restore_preserves_business_state_and_queue(db, tmp_pa
             # Remove only the unique scratch database created by this synthetic test.
             await asyncio.to_thread(tools.run,
                                     'exec dropdb --username="$POSTGRES_USER" --maintenance-db=template1 -- "$1"', target)
+
+
+async def test_restore_keeps_unicode_locale_across_database_templates(db, tmp_path):
+    """Use a real custom dump on a Unicode DB distinct from the cluster template."""
+    import json
+    from scripts.backup import LOCALE_SQL
+
+    container = os.environ.get('BACKUP_TEST_CONTAINER')
+    if not container:
+        pytest.skip('Requires the PostgreSQL 16 recovery container')
+    suffix = uuid.uuid4().hex[:12]
+    source, target = 'test_unicode_' + suffix, 'birthday_restore_unicode_' + suffix
+    tools = DatabaseTools(container=container)
+
+    class SourceTools(DatabaseTools):
+        def run(self, command, *args, **kwargs):
+            return super().run('export POSTGRES_DB="$1"; shift; ' + command, source, *args, **kwargs)
+
+    scoped = SourceTools(container=container)
+    # template0 disallows direct connections; read its metadata from an operator connection.
+    template = json.loads(tools.run(
+        'exec psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"',
+        LOCALE_SQL.replace('datname=current_database()', "datname='template0'")))
+    source_options = ('--locale-provider=icu', '--icu-locale=und', '--locale=C.UTF-8') if (
+        template['provider'] == 'c' and template['ctype'] == 'C.UTF-8'
+    ) else ('--locale-provider=libc', '--locale=C.UTF-8')
+    tools.run('name="$1"; shift; exec createdb --username="$POSTGRES_USER" --template=template0 '
+              '--encoding=UTF8 "$@" -- "$name"', source, *source_options)
+    try:
+        scoped.run('exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"',
+                   "CREATE TABLE names(name text); INSERT INTO names VALUES ('Тест');")
+        folder = tmp_path / 'unicode'
+        await asyncio.to_thread(backup, scoped, folder)
+        assert scoped.locale() != template
+        await asyncio.to_thread(restore, scoped, folder, target)
+        assert scoped.locale(target) == scoped.locale()
+        result = scoped.run('exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -c "$2"',
+                            target, "SELECT count(*) FROM names WHERE name ILIKE '%тест%'")
+        assert result.strip() == b'1'
+    finally:
+        for name in (source, target):
+            tools.run('exec dropdb --if-exists --username="$POSTGRES_USER" --maintenance-db=template1 -- "$1"', name)
