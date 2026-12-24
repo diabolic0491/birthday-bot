@@ -152,3 +152,7 @@ async def public_config(request: Request):
 async def profile_preview(data: ProfileWrite,ctx: Ctx):
     values=ctx.service.employees._validate(data.model_dump(exclude={'version'}))
     return await ctx.service.dates(values)
+
+
+from app.api.broadcasts import router as broadcast_router
+router.include_router(broadcast_router)

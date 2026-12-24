@@ -34,6 +34,10 @@ const names: Record<string, string> = {
   export: "Экспорт",
   security: "Безопасность",
   file_delivery: "Файл",
+  manual_broadcast: "Ручная рассылка",
+  previewed: "Предпросмотр",
+  finished: "Завершено",
+  expired: "Истёк срок",
   created: "Создано",
   updated: "Изменено",
   archived: "Архивировано",
@@ -317,7 +321,7 @@ export function Journal() {
                     ? ["bot", "miniapp", "system", "unknown"]
                     : field === "result"
                       ? tab === "actions"
-                        ? ["success", "denied"]
+                        ? ["success", "denied", "unknown"]
                         : [
                             "pending",
                             "sending",
@@ -341,6 +345,7 @@ export function Journal() {
                               "export",
                               "security",
                               "file_delivery",
+                              "manual_broadcast",
                             ]
                           : []
                         : tab === "actions"
@@ -353,6 +358,11 @@ export function Journal() {
                               "access_changed",
                               "own_profile_saved",
                               "confirmed",
+                              "previewed",
+                              "queued",
+                              "finished",
+                              "cancelled",
+                              "expired",
                               "revoked",
                               "redeemed",
                               "configured",

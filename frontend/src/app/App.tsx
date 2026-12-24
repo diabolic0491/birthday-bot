@@ -49,6 +49,7 @@ const ProfileEditor = lazy(() => import("../features/profile/Profile").then(m =>
 const ProfilePage = lazy(() => import("../features/profile/Profile").then(m => ({ default: m.ProfilePage })));
 const WishEditor = lazy(() => import("../features/wishes/Wishes").then(m => ({ default: m.WishEditor })));
 const WishList = lazy(() => import("../features/wishes/Wishes").then(m => ({ default: m.WishList })));
+const Broadcasts = lazy(() => import("../features/admin/Broadcasts").then(m => ({ default: m.Broadcasts })));
 const EmployeeHistory = lazy(() => import("../features/admin/EmployeeHistory").then(m => ({ default: m.EmployeeHistory })));
 const StaffHome = lazy(() =>
   import("../features/staff/Staff").then((m) => ({ default: m.StaffHome })),
@@ -240,6 +241,8 @@ function Layout() {
 function RootGuard() {
   const { me } = useApp();
   const path = useLocation().pathname;
+  if (/^\/staff\/broadcasts\/?$/i.test(path) && me.role !== "admin")
+    return <Navigate to={me.role === "employee" ? "/" : "/staff/settings"} replace />;
   if (path === "/birthdays" && !me.capabilities.includes("birthdays"))
     return <Navigate to="/" replace />;
   if (me.role === "employee" && path.startsWith("/staff"))
@@ -251,6 +254,7 @@ function RootGuard() {
       "/staff/schedule",
       "/staff/workdays",
       "/staff/journal",
+      "/staff/broadcasts",
       "/staff/invitations/new",
     ];
     if (
@@ -311,6 +315,7 @@ const router = createHashRouter([
       { path: "/staff/access", element: <Access /> },
       { path: "/staff/excel", element: <Excel /> },
       { path: "/staff/journal", element: <Journal /> },
+      { path: "/staff/broadcasts", element: <Broadcasts /> },
       { path: "/staff/employees/:owner/wishes/new", element: <WishEditor /> },
       {
         path: "/staff/employees/:owner/wishes/:id/edit",

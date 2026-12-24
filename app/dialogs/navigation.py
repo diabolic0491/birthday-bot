@@ -185,9 +185,14 @@ class Browser:
                     if actor.role == Role.MANAGER:
                         rows.append([nav('Импорт Excel', 'excel')])
                     if actor.role == Role.ADMIN:
-                        rows += [[nav('Время и календарь', 'notification_settings')],
+                        rows += [[nav('Рассылка', 'broadcast_help')],
+                                 [nav('Время и календарь', 'notification_settings')],
                                  [nav('Получатели', 'recipients'), nav('Доступ', 'access')],
                                  [nav('Excel', 'excel'), nav('Журнал', 'journal')], [nav('Аудит', 'audit')]]
+                elif screen == 'broadcast_help':
+                    await AccessService(AccessRepository(session)).require(actor_id, private=private, roles={Role.ADMIN})
+                    text = 'Открой приложение BirthdAI → Настройки → Рассылка. Выбери получателей, проверь текст и подтверди отправку.'
+                    rows = [[nav('Назад', 'settings')]]
                 elif screen == 'notification_settings':
                     await ReminderService(session).authorize(actor_id, private, admin=True)
                     text = 'Уведомления'

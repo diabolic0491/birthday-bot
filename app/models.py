@@ -361,3 +361,37 @@ class FileDelivery(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ManualBroadcast(Base):
+    """Manually confirmed, short-lived delivery intent. Body is cleared when terminal."""
+    __tablename__ = 'manual_broadcasts'
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','queued','finished','cancelled','expired')", name='manual_broadcast_status'),
+        CheckConstraint("body IS NULL OR length(body) BETWEEN 1 AND 1000", name='manual_broadcast_body'),
+        Index('ix_manual_broadcast_status', 'status', 'id'),
+        Index('ix_manual_broadcast_confirmed', 'confirmed_at'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    actor_epoch: Mapped[int] = mapped_column(Integer)
+    body: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), server_default='draft')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ManualBroadcastRecipient(Base):
+    __tablename__ = 'manual_broadcast_recipients'
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','attempting','sent','error','uncertain','skipped')", name='manual_broadcast_recipient_status'),
+        Index('ix_manual_broadcast_recipient_state', 'broadcast_id', 'status', 'user_id'),
+    )
+    broadcast_id: Mapped[int] = mapped_column(ForeignKey('manual_broadcasts.id', ondelete='CASCADE'), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'), primary_key=True)
+    access_epoch: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), server_default='pending')
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

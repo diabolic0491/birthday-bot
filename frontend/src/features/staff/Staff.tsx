@@ -774,6 +774,7 @@ export function SettingsHome() {
         {me.role === "admin" ? (
           <>
             <Row title="Получатели" icon={<Send />} to="/staff/recipients" />
+            <Row title="Рассылка" icon={<Send />} to="/staff/broadcasts" />
             <Row title="Расписание" icon={<Clock />} to="/staff/schedule" />
             <Row
               title="Рабочие дни"
