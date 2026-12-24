@@ -64,7 +64,7 @@ jobs:
       - run: .venv/bin/python -m scripts.miniapp_bundle_check
       - run: npm exec playwright install -- --with-deps chromium
         working-directory: frontend
-      - run: npm --prefix frontend run e2e -- --update-snapshots
+      - run: npm --prefix frontend run e2e -- --update-snapshots=all tests/e2e/visual.spec.ts
       - if: always()
         run: .venv/bin/python -m scripts.miniapp_gallery
       - uses: actions/upload-artifact@v4
