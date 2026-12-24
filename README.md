@@ -19,6 +19,16 @@ BirthdAI helps small teams remember colleagues' birthdays, coordinate celebratio
 
 The current implementation is designed for **one organization per deployment**. The user interface is in Russian. This repository is a technical project showcase, not a publicly accessible instance or a multi-tenant SaaS.
 
+## Mini App in action
+
+Real application screenshots from automated tests in an isolated synthetic environment. All names, dates and the organization label are fixtures.
+
+| Birthday directory / Дни рождения | Personal wishlist / Пожелания | Staff employee card / Карточка сотрудника |
+| :---: | :---: | :---: |
+| <img src="docs/images/showcase/birthday-directory.png" width="230" alt="Birthday directory in dark theme, showing synthetic employees and day/month dates"> | <img src="docs/images/showcase/employee-wishes.png" width="230" alt="Employee wishlist in light theme, with a synthetic gift wish"> | <img src="docs/images/showcase/employee-card.png" width="230" alt="Staff employee card in light theme, with synthetic profile and wishlist"> |
+
+Снимки сделаны в настоящем интерфейсе Mini App на тестовых данных; рабочие записи не использованы.
+
 ## Features
 
 | Everyday use | Team administration |
