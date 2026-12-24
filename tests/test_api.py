@@ -62,6 +62,25 @@ def test_init_data_strict_verification(bad):
     with pytest.raises(ApiError): verify_init_data(raw, TOKEN, datetime.now(timezone.utc))
 
 
+def test_display_name_default_and_explicit_configuration(monkeypatch):
+    monkeypatch.delenv('MINIAPP_DISPLAY_NAME', raising=False)
+    kwargs = dict(_env_file=None, bot_token=TOKEN, postgres_password='synthetic')
+    assert Settings(**kwargs).miniapp_display_name == 'Example Team'
+    monkeypatch.setenv('MINIAPP_DISPLAY_NAME', 'Synthetic Organization')
+    assert Settings(**kwargs).miniapp_display_name == 'Synthetic Organization'
+
+
+async def test_public_config_uses_explicit_display_name(db, monkeypatch):
+    monkeypatch.setenv('MINIAPP_DISPLAY_NAME', 'Synthetic Organization')
+    settings = Settings(_env_file=None, bot_token=TOKEN, postgres_password='synthetic',
+                        miniapp_enabled=True, miniapp_url='https://example.invalid')
+    app = create_app(settings, db.sessions)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://example.invalid') as cli:
+        response = await cli.get('/api/v1/config')
+        assert response.status_code == 200
+        assert response.json()['display_name'] == 'Synthetic Organization'
+
+
 def test_additional_signed_fields_preserved():
     assert verify_init_data(signed(signature='synthetic', chat_join_request_query_id='synthetic'), TOKEN,
                             datetime.now(timezone.utc))[0] == 10001

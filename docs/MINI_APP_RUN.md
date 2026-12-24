@@ -36,6 +36,9 @@ docker compose --env-file .env.miniapp-test -p birthdai-miniapp-test --profile m
 - `BOT_TOKEN` **отдельного тестового бота**, `ADMIN_TELEGRAM_IDS` владельца теста.
 - Новый пароль и имя тестовой БД, например `POSTGRES_DB=miniapp_test`;
   `POSTGRES_HOST=db`, `POSTGRES_PORT=5432`.
+- `MINIAPP_DISPLAY_NAME=Example Team` — нейтральное имя для синтетической среды.
+  При развёртывании существующей организации явно задайте её согласованное имя в
+  приватном env-файле; не публикуйте рабочий env.
 - `MINIAPP_ENABLED=true`, `MINIAPP_BOT_USERNAME` без `@`,
   `MINIAPP_SESSION_MINUTES=30`, `MINIAPP_PORT=8080` (либо свободный host port).
 - `MINIAPP_URL=https://...` — согласованный тестовый HTTPS адрес, без credentials,
