@@ -68,7 +68,7 @@ async def test_menu_by_role(db, telegram, role):
     await dispatcher.feed_update(bot, message_update(actor=10002))
     response = sent_methods(bot)[-1]
     buttons = [button.callback_data for row in response.reply_markup.inline_keyboard for button in row]
-    assert len(buttons) == (2 if role == Role.EMPLOYEE else 4)
+    assert len(buttons) == (3 if role == Role.EMPLOYEE else 4)
     assert ('ux:settings::0' in buttons) == (role != Role.EMPLOYEE)
     assert ('emp:list:active:0' in buttons) == (role in {Role.ADMIN, Role.MANAGER})
 

@@ -95,9 +95,11 @@ class MiniAppService:
         from app.services.calendar import CalendarService
         today, policy = await self.today()
         start, end, total, entries = await CalendarService(self.session).view(self.actor.telegram_id, private=True,
-            mode='upcoming' if mode == 'upcoming' else 'month', day=day or today, kind='birthdays', page=page+1)
+            mode=mode, day=day or today, kind='birthdays', page=page+1)
+        from app.services.birthdays import PAGE_SIZE
+        size = PAGE_SIZE if mode == 'all' else 5
         return {'items': [(await self.employee(e.employee_id)) | dict(next_birthday=e.day.isoformat(),display_date=format_date(e.day),weekday_ru=WEEKDAYS[e.day.weekday()],days_until=(e.day-today).days) for e in entries], 'page': page,
-                'has_more': total > (page+1)*5, 'start': start.isoformat(), 'end': end.isoformat()}
+                'has_more': total > (page+1)*size, 'start': start.isoformat(), 'end': end.isoformat()}
 
     async def users(self, page, query='', staff=False, unlinked=False):
         await self.require(STAFF if staff else {Role.ADMIN})

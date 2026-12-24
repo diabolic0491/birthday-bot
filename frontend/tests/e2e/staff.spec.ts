@@ -18,6 +18,11 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         page.getByRole("heading", { name: heading, exact: true }),
       ).toBeVisible();
+      if (screen === "S02") {
+        await expect(page.getByRole("button", { name: "Все", exact: true })).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByText("Анна Примерова", { exact: true })).toBeVisible();
+        await expect(page.getByText("Ирина Образцова", { exact: true })).toBeVisible();
+      }
       await page.screenshot({
         path: resolve(`../artifacts/miniapp/${screen}-${theme}-390.png`),
         fullPage: true,

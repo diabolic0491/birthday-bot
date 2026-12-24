@@ -53,6 +53,7 @@ const EmployeeHistory = lazy(() => import("../features/admin/EmployeeHistory").t
 const StaffHome = lazy(() =>
   import("../features/staff/Staff").then((m) => ({ default: m.StaffHome })),
 );
+const PublicBirthdays = lazy(() => import("../features/calendar/PublicBirthdays").then(m => ({ default: m.PublicBirthdays })));
 const Employees = lazy(() =>
   import("../features/staff/Staff").then((m) => ({ default: m.Employees })),
 );
@@ -165,7 +166,7 @@ function Layout() {
   const staff = me.role !== "employee";
   const roots = staff
     ? ["/staff", "/staff/employees", "/staff/calendar", "/staff/settings"]
-    : ["/wishes", "/profile"];
+    : ["/wishes", "/profile", ...(me.capabilities.includes("birthdays") ? ["/birthdays"] : [])];
   const nested =
     !roots.includes(location.pathname) && location.pathname !== "/";
   useEffect(() => {
@@ -210,6 +211,7 @@ function Layout() {
               ]
             : [
                 { to: "/wishes", label: "Пожелания", Icon: Gift },
+                ...(me.capabilities.includes("birthdays") ? [{ to: "/birthdays", label: "Дни рождения", Icon: CalendarDays }] : []),
                 { to: "/profile", label: "Профиль", Icon: UserRound },
               ]
           ).map(({ to, label, Icon }) => (
@@ -238,6 +240,8 @@ function Layout() {
 function RootGuard() {
   const { me } = useApp();
   const path = useLocation().pathname;
+  if (path === "/birthdays" && !me.capabilities.includes("birthdays"))
+    return <Navigate to="/" replace />;
   if (me.role === "employee" && path.startsWith("/staff"))
     return <Navigate to="/" replace />;
   if (me.role !== "employee") {
@@ -283,10 +287,11 @@ const router = createHashRouter([
       { path: "/wishes/new", element: <WishEditor /> },
       { path: "/wishes/:id/edit", element: <WishEditor /> },
       { path: "/profile", element: <ProfilePage /> },
+      { path: "/birthdays", element: <PublicBirthdays /> },
       { path: "/profile/edit", element: <ProfileEditor /> },
       { path: "/staff", element: <StaffHome /> },
       { path: "/staff/birthdays", element: <Birthdays /> },
-      { path: "/staff/summary", element: <Birthdays /> },
+      { path: "/staff/summary", element: <Birthdays key="summary" /> },
       { path: "/staff/employees", element: <Employees /> },
       { path: "/staff/employees/new", element: <EmployeeEditor /> },
       { path: "/staff/employees/:id", element: <EmployeeCard /> },

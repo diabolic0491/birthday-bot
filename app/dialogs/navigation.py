@@ -58,7 +58,7 @@ class Browser:
                 if screen in {'assign', 'assign_on', 'assign_off', 'employee_more', 'event'}:
                     if not 0 < int(value) < limit:
                         raise InvalidAction
-                if screen not in {'profile'} and actor.role not in STAFF:
+                if screen not in {'profile', 'birthdays_public'} and actor.role not in STAFF:
                     raise AccessDenied
                 text, rows = 'Выберите действие.', []
                 draft = {'choice_page': page, 'query': query}
@@ -130,6 +130,43 @@ class Browser:
                             f'Место — {event_row.location or "не задано"}')
                     rows = [[nav('Редактировать', 'event_edit', value), nav('Отменить событие', 'event_cancel', value)],
                             [nav('Список событий', 'events')]]
+                elif screen == 'birthdays_public':
+                    if value:
+                        raise InvalidAction
+                    from app.services.birthdays import BirthdayDirectory
+                    result = await BirthdayDirectory(session).view(actor_id, private=private, page=page)
+                    text = 'Все дни рождения' + ''.join(
+                        f'\n{p["birth_day"]:02d}.{p["birth_month"]:02d} — {p["first_name"]} {p["last_name"]}'
+                        for p in result['items'])
+                    if not result['items']:
+                        text += '\nПока нет дней рождения.'
+                    controls = []
+                    if page:
+                        controls.append(nav('Предыдущая страница', screen, '', page - 1))
+                    if result['has_more']:
+                        controls.append(nav('Следующая страница', screen, '', page + 1))
+                    if controls:
+                        rows.append(controls)
+                elif screen == 'birthdays_year':
+                    settings = await ReminderService(session).repo.settings()
+                    today = (await AccessRepository(session).now()).astimezone(ZoneInfo(settings.timezone)).date()
+                    if value:
+                        raise InvalidAction
+                    _, _, total, entries = await CalendarService(session).view(
+                        actor_id, private=private, mode='all', day=today, kind='birthdays', page=page + 1)
+                    text = 'Все дни рождения' + ''.join(f'\n{entry.day:%d.%m} — {entry.title}' for entry in entries)
+                    if not entries:
+                        text += '\nПока нет дней рождения.'
+                    rows = [[button(entry.title, f'emp:card:{entry.employee_id}')] for entry in entries]
+                    rows += [[nav('Месяц', 'birthdays'), nav('Ближайшие', 'upcoming', f'{today:%Y%m%d}_birthdays')], [nav('Сводка', 'summary')]]
+                    controls = []
+                    if page:
+                        controls.append(nav('Предыдущая страница', screen, '', page - 1))
+                    from app.services.birthdays import PAGE_SIZE
+                    if total > (page + 1) * PAGE_SIZE:
+                        controls.append(nav('Следующая страница', screen, '', page + 1))
+                    if controls:
+                        rows.append(controls)
                 elif screen in ('calendar', 'birthdays', 'summary', 'day', 'upcoming'):
                     text, rows = await self.calendar(session, actor_id, private, screen, value, page)
                 elif screen == 'notify':
@@ -274,8 +311,8 @@ class Browser:
         rows += [[nav('Предыдущий месяц', screen, f'{previous:%Y%m%d}_{kind}'),
                   nav('Следующий месяц', screen, f'{following:%Y%m%d}_{kind}')],
                  [nav('Текущий месяц', screen), nav('Ближайшие', 'upcoming', f'{today:%Y%m%d}_{kind}')]]
-        if screen == 'birthdays':
-            rows.append([nav('Сводка', 'summary')])
+        if screen == 'birthdays' or (screen == 'upcoming' and kind == 'birthdays'):
+            rows.append([nav('Все дни рождения', 'birthdays_year'), nav('Сводка', 'summary')])
         else:
             rows += [[nav('Выбрать месяц', 'form', 'month_view'), nav('Выбрать дату', 'form', 'calendar_day')],
                      [nav('События', 'events'), nav('Создать событие', 'form', 'event')]]

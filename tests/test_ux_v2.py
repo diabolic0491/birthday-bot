@@ -158,7 +158,7 @@ async def test_employee_onboarding_repeat_start_and_single_message_wish(db, tele
     await click(bot, dispatcher, 'Сохранить', actor=10002)
     await dispatcher.feed_update(bot, message_update(actor=10002, text=f'/start {token}'))
     view = last_view(bot)
-    assert [b.text for row in view.reply_markup.inline_keyboard for b in row] == ['🎁 Мои пожелания', '👤 Мой профиль']
+    assert [b.text for row in view.reply_markup.inline_keyboard for b in row] == ['🎁 Мои пожелания', '👤 Мой профиль', 'Дни рождения']
     await dispatcher.feed_update(bot, callback_update(actor=10002, data='wish:own'))
     assert 'Пока нет пожеланий' in last_view(bot).text
     await click(bot, dispatcher, 'Добавить', actor=10002)
