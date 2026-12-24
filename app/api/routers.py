@@ -6,7 +6,7 @@ from app.api.auth import exchange, digest, rate_limit, verify_init_data
 from app.api.dependencies import Context, context
 from app.api.errors import ApiError, conflict
 from app.api.schemas import (Launch, SessionOutput, MeOutput, OwnProfile, ProfileWrite, ProfilePatch,
-    Page, WishOutput, WishWrite, WishPatch, ErrorOutput, DateOutput)
+    Page, WishOutput, WishWrite, WishPatch, ErrorOutput, DateOutput, DirectoryBirthday)
 from app.dates import format_date
 from app.models import Role, RecipientChat
 from app.repositories.access import AccessRepository
@@ -42,6 +42,8 @@ async def me(ctx: Ctx):
     today, _ = await service.today()
     roles = ctx.actor.role
     caps = ['profile', 'wishes'] if ctx.actor.employee_id is not None or roles == Role.EMPLOYEE else []
+    if roles in {Role.ADMIN, Role.MANAGER} or ctx.actor.employee_id is not None:
+        caps.append('birthdays')
     if roles in {Role.ADMIN, Role.MANAGER}:
         caps += ['staff', 'employees', 'calendar', 'import']
         if await ctx.session.scalar(service.reminders.repo.eligible_ids(enabled=False).where(RecipientChat.user_id == ctx.actor.id)):
@@ -52,6 +54,12 @@ async def me(ctx: Ctx):
     return dict(role=roles.value, employee_id=ctx.actor.employee_id, capabilities=caps,
                 local_date=today.isoformat(), display_date=format_date(today),
                 display_name=settings.miniapp_display_name, bot_username=settings.miniapp_bot_username)
+
+
+@router.get('/birthdays', response_model=Page[DirectoryBirthday])
+async def birthday_directory(ctx: Ctx, page: int = Query(default=0, ge=0, le=10000)):
+    from app.services.birthdays import BirthdayDirectory
+    return await BirthdayDirectory(ctx.session).view(ctx.actor.telegram_id, private=True, page=page)
 
 
 @router.get('/me/profile', response_model=OwnProfile | None)

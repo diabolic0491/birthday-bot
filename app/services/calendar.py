@@ -9,6 +9,7 @@ from app.models import CorporateEvent, Role
 from app.repositories.collections import audit
 from app.repositories.events import EventRepository
 from app.services.access import InvalidAction
+from app.services.birthdays import PAGE_SIZE, ordered_birthdays
 from app.services.reminders import ReminderService
 
 STAFF = {Role.ADMIN, Role.MANAGER}
@@ -165,6 +166,11 @@ class CalendarService:
             day = (await self.reminders.access_repo.now()).astimezone(ZoneInfo(settings.timezone)).date()
         if type(day) is not date or not 1 <= day.year <= 9998:
             raise InvalidAction
+        if mode == 'all' and kind == 'birthdays':
+            ordered = ordered_birthdays(await self.repo.birthdays(), day, settings.leap_policy)
+            rows = [Entry(occurrence, f'{p.last_name} {p.first_name}', employee_id=p.id) for occurrence, p in ordered]
+            end = rows[-1].day if rows else day
+            return day, end, len(rows), rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
         if mode in ('month', 'summary'):
             start, end = month_bounds(day)
         elif mode == 'day':

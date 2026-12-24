@@ -76,7 +76,7 @@ async def departments(ctx: Staff):
 
 @router.get('/staff/birthdays', response_model=Page[BirthdayOutput])
 @router.get('/staff/summary', response_model=Page[BirthdayOutput])
-async def birthdays(ctx: Staff, mode: str = Query(default='upcoming', pattern='^(upcoming|month)$'),
+async def birthdays(ctx: Staff, mode: str = Query(default='upcoming', pattern='^(all|upcoming|month)$'),
                     day: date | None = None, page: int = Query(default=0,ge=0,le=10000)):
     return await ctx.service.birthdays(mode, day, page)
 

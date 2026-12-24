@@ -46,7 +46,7 @@ import { Dashboard } from "./Dashboard";
 type Birthday = components["schemas"]["BirthdayOutput"];
 type Account = components["schemas"]["UserOutput"];
 type PageData<T> = { items: T[]; page: number; has_more: boolean };
-export function EmployeeRow({ person }: { person: Birthday }) {
+export function EmployeeRow({ person, dateOnly = false }: { person: Birthday; dateOnly?: boolean }) {
   return (
     <Link className="row" to={`/staff/employees/${person.id}`}>
       <div className="avatar">
@@ -58,7 +58,7 @@ export function EmployeeRow({ person }: { person: Birthday }) {
           {person.first_name} {person.last_name}
         </strong>
         <small>
-          {person.display_date}
+          {dateOnly ? person.next_birthday.slice(8, 10) + "." + person.next_birthday.slice(5, 7) : person.display_date}
           {person.department ? " · " + person.department : ""}
         </small>
       </span>
@@ -122,21 +122,26 @@ export function StaffHome() {
 }
 export function Birthdays() {
   const summary = useLocation().pathname.endsWith("/summary");
-  const [mode, setMode] = useState(summary ? "month" : "upcoming");
+  const [mode, setMode] = useState(summary ? "month" : "all");
   const [page, setPage] = useState(0);
   const { me } = useApp();
   const [month, setMonth] = useState(me.local_date.slice(0, 7));
   const query = useQuery({
-    queryKey: ["birthdays", mode, month, page],
+    queryKey: ["birthdays", summary, mode, month, page],
     queryFn: () =>
       api<PageData<Birthday>>(
-        `/staff/${summary ? "summary" : "birthdays"}?mode=${mode}&day=${mode === "upcoming" ? me.local_date : month + "-01"}&page=${page}`,
+        `/staff/${summary ? "summary" : "birthdays"}?mode=${mode}&day=${mode !== "month" ? me.local_date : month + "-01"}&page=${page}`,
       ),
   });
   return (
     <>
       <PageHeader title={summary ? "Сводка месяца" : "Дни рождения"} back />
       <div className="segment">
+        {!summary && (
+          <button aria-pressed={mode === "all"} onClick={() => { setMode("all"); setPage(0); }}>
+            Все
+          </button>
+        )}
         <button
           aria-pressed={mode === "upcoming"}
           onClick={() => {
@@ -175,13 +180,13 @@ export function Birthdays() {
       ) : query.data.items.length ? (
         <Card>
           {query.data.items.map((p) => (
-            <EmployeeRow key={p.id} person={p} />
+            <EmployeeRow key={p.id} person={p} dateOnly={mode === "all"} />
           ))}
         </Card>
       ) : (
         <EmptyState
           title="В этом периоде нет дней рождения"
-          text="Выбери другой месяц"
+          text={mode === "all" ? "Добавь карточку сотрудника" : "Выбери другой период"}
         />
       )}
       <Pager

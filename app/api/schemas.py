@@ -79,6 +79,13 @@ class WishOutput(BaseModel):
     revision: str
 
 
+class DirectoryBirthday(BaseModel):
+    first_name: str
+    last_name: str
+    birth_day: int
+    birth_month: int
+
+
 class MeOutput(BaseModel):
     role: str
     employee_id: int | None
