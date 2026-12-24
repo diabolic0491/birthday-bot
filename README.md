@@ -1,202 +1,158 @@
-# Birthday Bot
+<div align="center">
 
-P1 Mini App: [реализация и измерения](docs/MINI_APP_P1.md), [финальная приёмка](docs/FINAL_ACCEPTANCE.md).
+# BirthdAI
 
-Внутренний корпоративный Telegram-бот, одна организация, русский интерфейс.
-Python 3.12, aiogram 3, PostgreSQL 16, SQLAlchemy async, Alembic, Docker Compose.
-Актуальные требования — [UX v2](docs/UX_V2_SPEC.md).
-PR #9 объединён в develop; владелец подтвердил локальный запуск, полная ручная приёмка ещё не зафиксирована. Релиз не опубликован.
-Следующий согласованный этап — [Telegram Mini App: Minimalist](docs/MINI_APP_SPEC.md). Mini App и отдельный FastAPI реализованы в feature/miniapp; запуск чат-бота сохранён. Локальный запуск и подключение **тестового** бота — [MINI_APP_RUN.md](docs/MINI_APP_RUN.md).
+**A lightweight birthday and team-event assistant inside Telegram.**
 
-## Запуск (Windows PowerShell)
-1. Создать бота через @BotFather и получить токен. Не публиковать токен.
-2. `Copy-Item .env.example .env`
-3. Заполнить BOT_TOKEN, ADMIN_TELEGRAM_IDS (JSON-массив числовых ID, например [123456789]) и POSTGRES_PASSWORD в .env.
-4. `docker compose up -d --build`
-5. `docker compose logs -f bot`
-6. Открыть бота в Telegram и отправить /start.
+Telegram bot · Mini App · Role-based access · Self-hosted
 
-Compose сначала запускает PostgreSQL, затем одноразовый сервис `migrate`
-(`alembic upgrade head`) и только после его успешного завершения — бота.
-При переходе на UX v2 сохраните и проверьте копию по OPERATIONS.md, остановите
-все экземпляры старого бота (`docker compose stop bot` для текущего проекта),
-затем выполните `docker compose up -d --build`. Не оставляйте старый scheduler
-работать во время миграции. Миграции применяются до запуска новой версии.
-`create_all` при запуске не используется.
+[![CI](https://github.com/diabolic0491/birthday-bot/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/diabolic0491/birthday-bot/actions/workflows/ci.yml?query=branch%3Adevelop)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-React-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-Для запуска без Docker нужен Python 3.12 и PostgreSQL 16. Установите зависимости,
-настройте `.env` (включая `POSTGRES_HOST=127.0.0.1`, при необходимости
-`POSTGRES_PORT=5432`), выполните `alembic upgrade head`, затем `python -m app.main`.
+[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [По-русски](#по-русски)
 
-## Работа через кнопки
+</div>
 
-Сотрудник входит по одноразовой ссылке администратора. Без связанной карточки
-бот спрашивает имя/фамилию и день рождения (ДД.ММ или ДД.ММ.ГГГГ), затем предлагает
-проверить, исправить и сохранить. Для составного имени можно явно разделить
-имя и фамилию знаком `/`. Прерванное заполнение начинается заново по `/start`;
-новое приглашение не нужно. Существующая карточка не перезаписывается по совпадению ФИО.
-Повторный `/start`, в том числе со старой ссылкой, открывает меню активного пользователя.
-Блокировку или архив приглашение не снимает.
+BirthdAI helps small teams remember colleagues' birthdays, coordinate celebrations and keep internal announcements in one place. Employees can maintain their own profile and gift wishlist; managers and administrators have separate tools for planning and administration. The same application supports a Telegram chat interface and a mobile-friendly Mini App with light and dark themes.
 
-Главное меню сотрудника: **🎁 Мои пожелания**, **👤 Мой профиль**, **Дни рождения**. Последний раздел — только чтение после заполнения профиля: имя, фамилия и день/месяц активных сотрудников, включая самого пользователя, без перехода к чужим карточкам. Руководители видят все даты по умолчанию, также доступны ближайшие даты и месяц.
-Можно менять свои имя, фамилию, дату рождения. Отдел, должность и другие служебные
-поля остаются руководителям. Чужие карточки, пожелания, календарь и уведомления
-сотруднику закрыты, включая старые команды и кнопки.
+The current implementation is designed for **one organization per deployment**. The user interface is in Russian. This repository is a technical project showcase, not a publicly accessible instance or a multi-tenant SaaS.
 
-В пожеланиях нажми **Добавить** и пришли обычный текст: одно сообщение — одна позиция.
-Текст сохраняется сразу. Ссылка и цена не обязательны, BYN используется по умолчанию.
-Сохраняется прежний лимит 200 символов; бот показывает его до ввода и не обрезает текст.
-Несколько альтернатив можно написать одной позицией, в том числе с переносом строки.
-После добавления доступны правка, необязательные ссылка/цена, ещё позиция и готово.
-В редакторе можно очистить необязательные поля, удалить позицию с подтверждением.
-Повторная доставка того же сообщения использует сохранённый ключ в PostgreSQL.
+## Features
 
-У admin/manager четыре раздела в два ряда:
+| Everyday use | Team administration |
+| --- | --- |
+| Annual birthday directory and upcoming dates | Employee profiles, search, archive and restore |
+| Personal profile and optional gift wishlist | Events, calendar and configurable staff reminders |
+| Telegram chat interface and responsive Mini App | Excel import with preview and controlled exports |
+| Light and dark themes | Invite-based access, delivery history and audit journal |
+| Private, read-only birthday list for employees | Administrator-only announcements: selected recipients, preview and explicit confirmation |
 
-- **Дни рождения** — текущий месяц, ближайшие даты, карточка и пожелания, сводка.
-- **Сотрудники** — активные, поиск обычным текстом, архив, добавление двумя вопросами.
-  В карточке доступны пожелания, изменение и дополнительные поля. Приглашения,
-  привязка аккаунта и удаление доступны admin; прежние проверки последнего admin
-  и сохранности исторических финансовых связей продолжают действовать.
-- **Календарь** — месяцы, даты, события, создание и редактирование событий.
-- **Настройки** — свой профиль/пожелания при наличии карточки, свои уведомления
-  при назначении; admin также видит доступ, Excel, журнал, аудит, время и выходные.
+### Role-based access
 
-Уведомления получают только явно назначенные активные admin/manager в личном чате.
-Первоначально доступен bootstrap admin после `/start`; остальных назначает admin:
-**Настройки → Получатели → пользователь → Включить**. Адресат сначала должен открыть
-бота. Личные интервалы 7/3/1/0 и дополнительный рабочий день меняются кнопками.
-Время по умолчанию 09:00 Europe/Minsk. Сводки и события проверяют то же назначение.
-Автоматические уведомления сотрудникам и группам не отправляются. Ручная рассылка администратора описана ниже. После потери роли/доступа/архива
-назначение отзывается; восстановления роли и повторного `/start` недостаточно.
-Явное повторное включение возвращает только будущие нефинансовые задания без
-попыток отправки; sent, прошедшие и uncertain не повторяются.
+- **Employee:** self-service profile and wishes; read-only names and birthday day/month of active colleagues after onboarding.
+- **Manager:** employee records, wishlists, calendar, events and Excel import.
+- **Administrator:** account and access management, exports, organization settings, audit journal and manual announcements.
 
-**Сборы полностью выведены из эксплуатации для всех ролей.** Старые команды,
-кнопки и финансовые экспорты отвечают «Этот раздел больше недоступен».
-Финансовые таблицы, суммы, история, аудит и копии остаются в БД.
-Миграция `0008_ux_v2` отключает прежних недопустимых получателей и подавляет
-неотправленные задания; запуск, планирование, claim и подготовка отправки повторяют
-проверку политики. История отправленного сохраняется.
+Automatic reminders are limited to explicitly assigned active managers/administrators in private chats. Manual announcements use a separate confirmed delivery flow and include only eligible private accounts. Group messaging and active financial collections are disabled.
 
-FSM использует MemoryStorage, черновик живёт 30 минут и сбрасывается перезапуском.
-Назад/отмена и предпросмотр доступны в многошаговых формах; `/start`, `/menu`,
-`/cancel` прерывают черновик. Удаление и импорт используют DB-подтверждения с TTL.
-Один токен в одной PostgreSQL обслуживает один polling/scheduler: второй процесс
-отклоняется advisory-блокировкой. Не запускайте тот же токен с разными БД.
-Неопределённый ответ Telegram может привести к повтору; exactly-once не обещается.
+## Architecture
 
-## Ручная рассылка администратора
-
-В Mini App: **Настройки → Рассылка** (в чат-боте там же есть подсказка).
-Выбери «Тестовое сообщение» или напиши свой текст до 1000 символов, отметь
-личных получателей по одному либо «Все»/«Снять все», проверь текст, точный
-список и количество в предпросмотре, затем отдельно подтверди отправку.
-Только действующие активные личные аккаунты, уже открывшие чат; сотрудник
-должен завершить профиль. Никаких групп, незарегистрированных карточек,
-архивных, заблокированных или автоматически добавленных адресатов.
-При изменении выбранных доступов до подтверждения требуется новый предпросмотр;
-после подтверждения утраченный доступ приводит к пропуску.
-
-Максимум 500 получателей, одна подтверждённая рассылка за 5 минут, только одна
-активная очередь. Предпросмотр действует 10 минут, очередь — 15 минут. Отмена
-до подтверждения; уже доставленное сообщение нельзя отозвать. Отдельная очередь
-polling-бота доставляет обычный текст без форматирования и предпросмотра ссылок.
-Ошибки или неопределённые результаты не повторяются автоматически. Статус и
-счётчики доступны в экране, аудит содержит только метаданные/количество, не текст
-или Telegram IDs. Текст удаляется из живой очереди по завершении/отмене/истечении;
-резервные копии до этого могут его содержать. Автоматические ДР, календарь и
-групповые сообщения не меняются. Нужна additive миграция 0012_manual_broadcasts.
-
-## Excel и расширенные команды
-
-Admin: **Настройки → Excel** — шаблон, импорт сотрудников с предпросмотром,
-подтверждение на 15 минут, экспорт сотрудников/событий/календаря.
-Остаются прежние лимиты: 2 МБ, один лист, 1000 строк, запрет формул, защита экспорта.
-Manager видит «Настройки → Импорт Excel» (импорт и шаблон);
-экспорт и общие настройки ему закрыты.
-Старые команды доступа, сотрудников, пожеланий, календаря и Excel сохранены
-для расширенной работы в пределах новой матрицы прав. Приглашение:
-`/invite employee`, `/invite manager 12`, отзыв `/revoke ID`, управление
-`/role Telegram_ID manager`, `/access Telegram_ID off` — только admin в личном чате.
-Новые сотрудники не регистрируются по Telegram username или имени.
-
-Ручная проверка — [UX_ACCEPTANCE.md](docs/UX_ACCEPTANCE.md), исследование дефектов
-и границы доставки — [UX_V2_IMPLEMENTATION.md](docs/UX_V2_IMPLEMENTATION.md).
-Не удаляйте тестовые карточки и Docker-тома автоматически: найдите выбранные записи
-в «Сотрудниках» и архивируйте; удаление admin подтверждает отдельно, финансовые
-связи запрещают физическое удаление. Для новой проверки используйте отдельные
-токен, Compose project и БД, не рабочую среду.
-
-## Проверки
-
-`python -m pip install -r requirements.txt`, `python -m compileall -q app`,
-`python -m pytest -q`. Без `TEST_DATABASE_URL` интеграционные тесты пропускаются;
-это не является полной проверкой этапа.
-
-Для полного прогона создайте **отдельную тестовую** PostgreSQL 16. Пример с
-синтетическими реквизитами, портом 55432 и отдельным контейнером:
-
-```powershell
-docker run -d --name birthday-stage2-test -e POSTGRES_USER=birthday_test -e POSTGRES_PASSWORD=synthetic_test_only -e POSTGRES_DB=birthday_test -p 127.0.0.1:55432:5432 postgres:16
-$env:TEST_DATABASE_URL = "postgresql+asyncpg://birthday_test:synthetic_test_only@127.0.0.1:55432/birthday_test"
-python -m pytest -q
-Remove-Item Env:TEST_DATABASE_URL
-docker stop birthday-stage2-test
+```mermaid
+flowchart LR
+    T["Telegram"] --> B["Bot · aiogram"]
+    T --> W["Mini App · React / TypeScript"]
+    W --> A["FastAPI"]
+    B --> S["Shared application services"]
+    A --> S
+    S --> D[("PostgreSQL")]
+    M["Alembic migrations"] --> D
+    B --> Q["Scheduler / delivery worker"]
+    Q --> S
 ```
 
-В bash: `export TEST_DATABASE_URL='postgresql+asyncpg://birthday_test:synthetic_test_only@127.0.0.1:55432/birthday_test'`.
-Дождитесь готовности БД (`docker exec birthday-stage2-test pg_isready -U birthday_test`).
-Имя тестовой БД обязательно `test_*` или `*_test`. Тесты создают отдельную случайную
-схему для каждого сценария, применяют реальные миграции и удаляют только эту схему.
-Проверяются upgrade/downgrade, соответствие моделей миграциям, ограничения БД,
-права, приглашения, сотрудники, обработчики, календарь, планирование, повторы,
-конкурентные обработчики, восстановление незавершённых отправок, сохранность исторических денег,
-аудит, запрет сборов и старых рассылок. Telegram API
-подменён; реальная рассылка в тестах не выполняется.
-В CI эта PostgreSQL и полный прогон настроены автоматически.
+| Layer | Technology |
+| --- | --- |
+| Bot | Python 3.12, aiogram 3, long polling, APScheduler |
+| Mini App | React, TypeScript, Vite, Tailwind CSS, TanStack Query |
+| API / data | FastAPI, SQLAlchemy async, asyncpg, PostgreSQL 16, Alembic |
+| Operations | Docker Compose, Nginx, database backup/restore utilities |
+| Quality | pytest, PostgreSQL integration tests, Vitest, Playwright, axe, GitHub Actions |
 
-`TEST_DATABASE_URL` предназначен только для тестов; перед обычным запуском Alembic
-удалите эту переменную. `docker compose config --quiet` выполняйте с настроенным
-локальным `.env`. Не направляйте тесты на рабочую БД.
-Лицензия пока не выбрана. Не включайте реальные данные в публичный репозиторий.
-Документация: docs/TECHNICAL_SPEC.md, docs/ARCHITECTURE.md, docs/ROADMAP.md.
+The API and bot share business rules and storage, rather than duplicating authorization logic. The polling process owns scheduling/delivery; the API does not run a second scheduler. Schema changes are applied by the migration service before application startup.
 
+### Security and privacy by design
 
-## Резервное копирование и выпуск
+- Telegram authorization is verified on the server; access checks are role- and resource-specific.
+- Employee birthday directory responses expose only names and day/month, not full records.
+- Invitations expire and are single-use; privileged actions require confirmation.
+- Imports are validated before applying changes; manual messages are previewed against a fixed selection of eligible recipients.
+- Secrets belong in local environment configuration, not Git. Use separate synthetic data and a dedicated test bot for testing.
+- Delivery status is recorded; exactly-once Telegram delivery is not guaranteed.
 
-`python scripts/backup.py backup backups/НОВЫЙ_КАТАЛОГ` создаёт копию PostgreSQL
-в custom format и манифест SHA-256. Родительский каталог backups создаётся
-владельцем заранее. Проверка — `python scripts/backup.py verify backups/КАТАЛОГ`.
-Восстановление — `python scripts/backup.py restore backups/КАТАЛОГ --target-db birthday_restore_check`.
-Существующая БД назначения вызывает отказ, исходная БД сохраняется.
-Команды работают через сервис db текущего Compose, для отдельного контейнера
-доступен `--container` перед названием действия.
+These are implemented design controls, not a claim of independent certification. Automated tests use isolated PostgreSQL databases and synthetic Telegram data. Real-device checks and deployment configuration require separate acceptance.
 
-Подробные команды для PowerShell/Linux, переключение на восстановленную БД,
-защита копий и особенности восстановления очереди — в
-[операционной инструкции](docs/OPERATIONS.md).
-Порядок принятия PR, проверок и выпуска — в [подготовке релиза](docs/RELEASE.md).
+## Quick start
 
-Для полного прогона с реальным dump/restore тестовой БД задайте также
-`BACKUP_TEST_CONTAINER=birthday-stage2-test` вместе с TEST_DATABASE_URL.
-Контейнер должен соответствовать этой отдельной тестовой БД.
-Тест восстанавливает копию в уникальную временную БД и удаляет её после проверки,
-Telegram подменён. Без BACKUP_TEST_CONTAINER этот сценарий пропускается.
-В CI используется собственный контейнер PostgreSQL 16.
+> Use an isolated development environment. Never reuse a production bot token, database or employee data.
 
+### Try the interface components locally, without Telegram
 
-## Mini App — разработка
-Согласованное ТЗ: docs/MINI_APP_SPEC.md, аудит M0: docs/MINI_APP_AUDIT.md.
-Чат остаётся основным работающим интерфейсом до завершения и приёмки Mini App.
+With Node.js 22.22.1 and npm 10.9.4:
 
-M1: отдельный API запускается `uvicorn app.api.main:application --factory --host 127.0.0.1 --port 8001 --no-access-log` после Alembic upgrade head. Использовать отдельную тестовую конфигурацию БД и токен. API не запускает scheduler и не регистрирует неизвестных. MINIAPP_ENABLED по умолчанию false. Полная инструкция Compose/HTTPS будет добавлена в M5.
+```bash
+git clone --branch develop https://github.com/diabolic0491/birthday-bot.git
+cd birthday-bot/frontend
+npm ci
+npm run dev
+```
 
-M2 frontend: Node 22.22.1 и npm 10.9.4; `cd frontend`, `npm ci`, `npm run dev`. Dev proxy по умолчанию 127.0.0.1:8001, можно задать API_PROXY_TARGET. Без подписанного Telegram initData показывается только статическая страница входа. Для компонентов доступен только dev `/preview.html`; production его не содержит. Проверки: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`. E2E: TEST_DATABASE_URL отдельной БД и `npm run e2e` (порты 18792/18793). Снимки — artifacts/miniapp, состояние приёмки — docs/MINI_APP_ACCEPTANCE.md.
+Open [http://127.0.0.1:5173/preview.html](http://127.0.0.1:5173/preview.html) for the development-only component preview. It contains synthetic UI examples and does not connect to a real account. The production bundle does not contain this preview.
 
-### Mini App (feature/miniapp)
-Добавлены интерфейсы сотрудника и руководителя, API и отдельные web/API процессы. Чат остаётся доступен. `MINIAPP_ENABLED=false` по умолчанию; без валидного HTTPS `MINIAPP_URL` кнопка в боте не добавляется. `MINIAPP_BOT_USERNAME` задаёт публичную ссылку бота, не секрет. После включения MenuButton настраивается однократно при старте polling, не по тикам планировщика. Рабочий HTTPS и релиз ещё не подключены; ручная приёмка обязательна. Порядок запуска, HTTPS тестового бота, снимки и отключение — [MINI_APP_RUN.md](docs/MINI_APP_RUN.md); приёмка — [MINI_APP_ACCEPTANCE.md](docs/MINI_APP_ACCEPTANCE.md).
+### Run a test bot with Docker Compose
 
-Работа над P0 Excel/admin audit (Issue #11) ведётся отдельно в
-`feature/miniapp-admin-v2`: [состояние реализации и оценка P1](docs/MINI_APP_ADMIN_V2.md).
-Ручная приёмка клиентов Telegram ещё ожидается; VPS/deploy не выполняются.
+Requirements: Docker with Compose v2, a separate test Telegram bot, and a private local configuration file.
+
+```bash
+git clone --branch develop https://github.com/diabolic0491/birthday-bot.git
+cd birthday-bot
+cp .env.example .env
+```
+
+Windows PowerShell: use `Copy-Item .env.example .env` instead.
+
+Set the following locally in `.env` before starting:
+
+- `BOT_TOKEN`: token from BotFather for the **test** bot only.
+- `ADMIN_TELEGRAM_IDS`: JSON array containing the test administrator's numeric Telegram ID.
+- `POSTGRES_PASSWORD`: a fresh password for this local database.
+- `POSTGRES_DB`: a unique test database name.
+- `MINIAPP_DISPLAY_NAME`: synthetic value, e.g. `Example Team`.
+
+```bash
+docker compose -p birthdai-dev config --quiet
+docker compose -p birthdai-dev up -d --build bot
+docker compose -p birthdai-dev logs -f bot
+```
+
+Open the test bot privately in Telegram and send `/start`. The Mini App requires an authorized HTTPS test setup; follow the [Mini App runbook](docs/MINI_APP_RUN.md) instead of exposing the development server.
+
+### Run checks
+
+```bash
+python -m pip install -r requirements.txt
+python -m compileall -q app scripts
+python -m pytest -q
+
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
+The Python integration suite requires a separate PostgreSQL 16 test database through `TEST_DATABASE_URL`; without it, integration tests are skipped. The [Mini App runbook](docs/MINI_APP_RUN.md) includes the Playwright workflow and test environment. The full pipeline runs Python integration tests with PostgreSQL, frontend tests, browser tests, bundle validation, and migration/container checks. See [CI runs](https://github.com/diabolic0491/birthday-bot/actions/workflows/ci.yml?query=branch%3Adevelop) for the current results.
+
+## Documentation
+
+| Guide | Purpose |
+| --- | --- |
+| [User guide (RU)](docs/USER_GUIDE.md) | Telegram menus, roles, wishes, reminders, Excel and announcements |
+| [Current UX specification (RU)](docs/UX_V2_SPEC.md) | Functional scope and access policy |
+| [Mini App runbook (RU)](docs/MINI_APP_RUN.md) | Local development, isolated tests and HTTPS setup |
+| [Architecture notes (RU)](docs/ARCHITECTURE.md) | Technical decisions and implementation history |
+| [Operations (RU)](docs/OPERATIONS.md) | Backups, restoration and safe deployment |
+| [Final acceptance (RU)](docs/FINAL_ACCEPTANCE.md) | Manual acceptance checklist |
+| [Roadmap (RU)](docs/ROADMAP.md) | Historical milestones and remaining acceptance work |
+
+The current source is on `develop`. Historical specifications describe earlier iterations; the current UX policy and implemented behavior take precedence. No open-source license has been selected; public visibility does not grant a license to reuse or redistribute the code.
+
+## По-русски
+
+**BirthdAI** — корпоративный Telegram-бот и Mini App для дней рождения, пожеланий, календаря и внутренних объявлений. Сотрудники видят общий список дней рождения, редактируют собственный профиль и список пожеланий. Руководители работают с карточками, событиями и напоминаниями, администратор управляет доступом, экспортом, журналом и ручной рассылкой.
+
+Приложение рассчитано на одну организацию и самостоятельное развёртывание. Интерфейс русскоязычный, поддерживает светлую и тёмную темы. В репозитории приведены инструкции для отдельной тестовой среды, а не для подключения к действующей организации.
+
+[Руководство пользователя](docs/USER_GUIDE.md) · [Локальный запуск Mini App](docs/MINI_APP_RUN.md) · [Эксплуатация](docs/OPERATIONS.md)
