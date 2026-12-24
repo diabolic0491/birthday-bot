@@ -82,6 +82,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Simulate restrictive checkout modes
+        run: |
+          find app migrations -type d -exec chmod 0700 {} +
+          find app migrations -type f -exec chmod 0600 {} +
+          chmod 0600 alembic.ini requirements.txt
+          (umask 077; printf 'SYNTHETIC_CONTEXT_SENTINEL=ignored\n' > app/.env)
+          (umask 077; printf 'SYNTHETIC_CONTEXT_SENTINEL=ignored\n' > app/api/.env.synthetic)
+          (umask 077; printf 'SYNTHETIC_CONTEXT_SENTINEL=ignored\n' > migrations/.env)
+          test "$(stat -c %a app/api/main.py)" = 600
+          test "$(stat -c %a app/api)" = 700
       - run: |
           cat > /tmp/miniapp-ci.env <<'ENV'
           BOT_TOKEN=123456:synthetic_test_token
@@ -100,6 +110,33 @@ jobs:
           docker compose --env-file /tmp/miniapp-ci.env --profile miniapp up --build --wait --wait-timeout 90 web
           docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic upgrade head
           docker compose --env-file /tmp/miniapp-ci.env --profile miniapp exec -T api alembic check
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp build bot
+          docker compose --env-file /tmp/miniapp-ci.env --profile miniapp run --rm --no-deps -T bot python - <<'PY'
+          import os
+          import pwd
+          import stat
+          from pathlib import Path
+          import app.main
+          import app.api.main
+
+          assert os.geteuid() != 0 and pwd.getpwuid(os.geteuid()).pw_name == 'bot'
+          root = Path('/app')
+          paths = [root, root / 'alembic.ini', root / 'app', root / 'migrations']
+          for directory in (root / 'app', root / 'migrations'):
+              paths.extend(p for p in directory.rglob('*') if p.is_dir() or p.suffix in ('.py', '.mako'))
+          for path in paths:
+              info = path.stat()
+              expected = 0o555 if path.is_dir() else 0o444
+              assert info.st_uid == info.st_gid == 0, path
+              assert stat.S_IMODE(info.st_mode) == expected, path
+              assert os.access(path, os.R_OK) and not os.access(path, os.W_OK), path
+              if path.is_dir():
+                  assert os.access(path, os.X_OK), path
+          for secret in (root / '.env', root / 'app/.env', root / 'app/api/.env.synthetic',
+                         root / 'migrations/.env'):
+              assert not secret.exists(), secret
+          print('Non-root bot imports, root-owned immutable sources and excluded env files: OK')
+          PY
           curl --fail http://127.0.0.1:18794/health
           curl --fail http://127.0.0.1:18794/api/v1/config
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18794/api/v1/me)" = 401
