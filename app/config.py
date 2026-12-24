@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     miniapp_enabled: bool = False
     miniapp_url: str = ''
     miniapp_session_minutes: int = Field(default=30, ge=1, le=30)
-    miniapp_display_name: str = 'Промасинжиниринг'
+    miniapp_display_name: str = 'Example Team'
     miniapp_bot_username: str = Field(default='', pattern=r'^(?:[A-Za-z0-9_]{5,32})?$')
     timezone: str = 'Europe/Minsk'
 
