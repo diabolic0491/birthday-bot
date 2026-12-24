@@ -9,7 +9,7 @@ from app.services.reminders import ReminderService
 from app.audit import FIELDS,META,value
 from app.dates import format_date
 
-ENTITIES={'employee','user','invitation','wishlist','event','recipient','reminders','calendar','import','export','security','file_delivery'}
+ENTITIES={'employee','user','invitation','wishlist','event','recipient','reminders','calendar','import','export','security','file_delivery','manual_broadcast'}
 REASONS={'ux_v2_policy','delivery_uncertain','telegram_rejected','telegram_api_error','unexpected_sender_error','employee_inactive','recipient_ineligible','birthday_changed','schedule_changed','expired','not_due','attempts_exhausted','event_cancelled','event_changed','recipient_changed','rate_limited'}
 
 class AuditService:

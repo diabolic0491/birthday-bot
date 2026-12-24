@@ -48,10 +48,35 @@ class NotificationScheduler:
         finally:
             self.tasks.discard(task)
 
+    async def broadcast_tick(self):
+        # A separate, bounded manual queue: no changes to birthday reminder recipients.
+        task = asyncio.current_task()
+        self.tasks.add(task)
+        try:
+            from aiogram.types import LinkPreviewOptions
+            from app.services.broadcasts import BroadcastWorker
+            async def send_private(chat, text):
+                await self.bot.send_message(chat, text, parse_mode=None,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True))
+            worker = BroadcastWorker(self.sessions, send_private)
+            for _ in range(10):
+                if not await worker.run_one():
+                    break
+                await asyncio.sleep(.2)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).error('Manual broadcast tick failed; attempted deliveries will not be retried')
+        finally:
+            self.tasks.discard(task)
+
     def start(self):
         self.scheduler.add_job(self.tick, 'interval', seconds=30, max_instances=1,
                                coalesce=True, misfire_grace_time=60,
                                next_run_time=datetime.now(timezone.utc), id='birthday_reminders')
+        self.scheduler.add_job(self.broadcast_tick, 'interval', seconds=5, max_instances=1,
+                               coalesce=True, misfire_grace_time=30,
+                               next_run_time=datetime.now(timezone.utc), id='manual_broadcasts')
         self.scheduler.start()
 
     async def close(self):
